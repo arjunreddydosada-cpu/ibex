@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Stream 3: Memory Subsystem — Minimal Ibex SoC</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="prod-banner">
+  NOT FOR PRODUCTION — This is an educational reference design with no security hardening. See <a href="appendix_security.html" style="color:#fff;text-decoration:underline;">Security Implications</a>.
+</div>
+
+<button class="mobile-menu-btn" onclick="document.querySelector('.sidebar').classList.toggle('open')">&#9776;</button>
+
+<aside class="sidebar">
+  <div class="logo">Ibex → Silicon</div>
+  <nav><ul>
+    <li><a href="index.html">Overview</a></li>
+    <li class="section-label">Getting Started</li>
+    <li><a href="00_quick_start.html">Quick Start</a></li>
+    <li><a href="00_environment.html">Environment Setup</a></li>
+    <li class="section-label">Build Streams</li>
+    <li><a href="01_configuration.html">1. SoC Configuration</a></li>
+    <li><a href="02_sv_conversion.html">2. SV → Verilog</a></li>
+    <li><a href="03_memory_subsystem.html" class="active">3. Memory Subsystem</a></li>
+    <li><a href="04_simulation.html">4. Simulation</a></li>
+    <li><a href="05_fpga_validation.html">5. FPGA Validation</a></li>
+    <li><a href="06_synthesis.html">6. Synthesis</a></li>
+    <li><a href="07_pnr.html">7. Place &amp; Route</a></li>
+    <li><a href="08_gls.html">8. Gate-Level Sim</a></li>
+    <li><a href="09_tapeout.html">9. Tapeout</a></li>
+    <li class="section-label">Appendices</li>
+    <li><a href="appendix_ip_map.html">A. IP Map</a></li>
+    <li><a href="appendix_alternatives.html">B. Alternatives</a></li>
+    <li><a href="appendix_security.html">C. Security</a></li>
+  </ul></nav>
+</aside>
+
+<main class="content">
+  <h1>Stream 3: Memory Subsystem</h1>
+  <p class="subtitle">8 KB SRAM (DFFRAM + SRAM Controller) + 4 KB Boot ROM + SPI Flash XIP</p>
+
+  <div class="callout blocker">
+    <div class="callout-title">Critical Sizing Constraint</div>
+    <strong>8 KB DFFRAM — not 64 KB.</strong> A 64 KB DFFRAM on GF180MCU consumes ~14 mm² (raw flops + routing),
+    exceeding Caravel's 10 mm² user area before any logic is placed. 8 KB (~1.8 mm²) leaves ample room for
+    the CPU, peripherals (I2C, SPI Host), and SRAM Controller. Use SPI Flash XIP for larger programs.
+  </div>
+
+  <h2 id="architecture">Memory Architecture</h2>
+
+  <table>
+    <tr><th>Memory</th><th>Size</th><th>Type</th><th>Access</th><th>Purpose</th></tr>
+    <tr><td>Boot ROM</td><td>4 KB</td><td>Synthesized</td><td>Read-only</td><td>Initial boot code, jump to SRAM/SPI</td></tr>
+    <tr><td>SRAM</td><td>8 KB</td><td>DFFRAM macro</td><td>Read/Write</td><td>Stack, heap, data (via SRAM Controller)</td></tr>
+    <tr><td>SPI Flash</td><td>Up to 16 MB</td><td>External SPI NOR</td><td>XIP (read-only)</td><td>FreeRTOS, large firmware</td></tr>
+  </table>
+
+  <h2 id="dffram">DFFRAM: 8 KB SRAM</h2>
+
+  <p><a href="https://github.com/AUCOHL/DFFRAM">DFFRAM</a> generates SRAM macros from standard-cell flip-flops.
+     It has a dedicated <code>gf180mcuD</code> variant for GF180MCU.</p>
+
+  <h3 id="dffram-generate">Generating the Macro</h3>
+
+<pre># Clone DFFRAM
+git clone https://github.com/AUCOHL/DFFRAM.git
+cd DFFRAM
+
+# Generate 8 KB SRAM (2048 words x 32 bits)
+python3 dffram.py \
+  --size 8192 \
+  --width 32 \
+  --pdk gf180mcuD \
+  --scl gf180mcu_fd_sc_mcu7t5v0
+
+# Output: DFFRAM_8KB/
+#   ├── DFFRAM.v          — Behavioral Verilog model (for sim)
+#   ├── DFFRAM.gds        — GDSII layout
+#   ├── DFFRAM.lef        — Abstract layout (for P&amp;R)
+#   └── DFFRAM.lib        — Liberty timing model</pre>
+
+  <h3 id="dffram-interface">DFFRAM Interface</h3>
+
+<pre>module DFFRAM #(
+  parameter COLS = 4,
+  parameter ROWS = 64
+)(
+  input  wire        CLK,
+  input  wire  [3:0] WE,       // Byte-write enable
+  input  wire        EN,       // Chip enable
+  input  wire [10:0] A,        // 11-bit address (2048 words)
+  input  wire [31:0] Di,       // Write data
+  output wire [31:0] Do        // Read data
+);</pre>
+
+  <h3 id="dffram-area">Area Estimate</h3>
+
+  <table>
+    <tr><th>SRAM Size</th><th>Words</th><th>Est. Area (GF180MCU)</th><th>Fits Caravel?</th></tr>
+    <tr><td>4 KB</td><td>1,024</td><td>~0.9 mm²</td><td>Yes</td></tr>
+    <tr><td><strong>8 KB</strong></td><td><strong>2,048</strong></td><td><strong>~1.8 mm²</strong></td><td><strong>Yes (chosen)</strong></td></tr>
+    <tr><td>16 KB</td><td>4,096</td><td>~3.5 mm²</td><td>Yes</td></tr>
+    <tr><td>32 KB</td><td>8,192</td><td>~7.0 mm²</td><td>Tight</td></tr>
+    <tr><td>64 KB</td><td>16,384</td><td>~14.0 mm²</td><td>No (exceeds 10 mm²)</td></tr>
+  </table>
+
+  <div class="callout info">
+    <div class="callout-title">DFFRAM vs. OpenRAM</div>
+    DFFRAM uses standard cells (flip-flops) — larger area but simpler integration and no custom layout
+    cells required. OpenRAM generates true 6T SRAM — denser but requires SRAM-specific process rules.
+    For GF180MCU, DFFRAM's <code>gf180mcuD</code> variant is better tested. See
+    <a href="appendix_alternatives.html">Appendix B</a> for OpenRAM details.
+  </div>
+
+  <h2 id="sram-controller">SRAM Controller</h2>
+
+  <p>The SRAM Controller sits between the Wishbone bus and the DFFRAM macro, providing:</p>
+
+  <ul>
+    <li><strong>Byte-write enables</strong> — translates Wishbone <code>sel_i[3:0]</code> to DFFRAM <code>WE[3:0]</code></li>
+    <li><strong>Bus error on unmapped access</strong> — returns <code>wb_err_o</code> for addresses outside the 8 KB range</li>
+    <li><strong>Optional ECC</strong> — single-error-correct, double-error-detect (SECDED) for data integrity</li>
+    <li><strong>Chip enable gating</strong> — reduces DFFRAM dynamic power when not accessed</li>
+  </ul>
+
+  <h3 id="sram-ctrl-interface">Interface</h3>
+
+<pre>module sram_controller #(
+  parameter ADDR_WIDTH = 11,  // 2048 words = 8 KB
+  parameter DATA_WIDTH = 32,
+  parameter ECC_ENABLE = 0    // Set to 1 for SECDED ECC
+)(
+  input  logic              clk_i,
+  input  logic              rst_ni,
+
+  // Wishbone slave interface
+  input  logic              wb_cyc_i,
+  input  logic              wb_stb_i,
+  input  logic              wb_we_i,
+  input  logic [31:0]       wb_adr_i,
+  input  logic [31:0]       wb_dat_i,
+  input  logic [3:0]        wb_sel_i,
+  output logic [31:0]       wb_dat_o,
+  output logic              wb_ack_o,
+  output logic              wb_err_o,   // Bus error on out-of-range
+
+  // DFFRAM interface
+  output logic              mem_en_o,
+  output logic [3:0]        mem_we_o,
+  output logic [ADDR_WIDTH-1:0] mem_addr_o,
+  output logic [31:0]       mem_wdata_o,
+  input  logic [31:0]       mem_rdata_i
+);
+
+  // Address range check
+  wire addr_valid = (wb_adr_i[31:ADDR_WIDTH+2] == '0);
+
+  // One-cycle Wishbone response
+  always_ff @(posedge clk_i or negedge rst_ni) begin
+    if (!rst_ni) begin
+      wb_ack_o &lt;= 1'b0;
+      wb_err_o &lt;= 1'b0;
+    end else begin
+      wb_ack_o &lt;= wb_cyc_i &amp;&amp; wb_stb_i &amp;&amp; addr_valid;
+      wb_err_o &lt;= wb_cyc_i &amp;&amp; wb_stb_i &amp;&amp; !addr_valid;
+    end
+  end
+
+  // DFFRAM connections
+  assign mem_en_o    = wb_cyc_i &amp;&amp; wb_stb_i &amp;&amp; addr_valid;
+  assign mem_we_o    = wb_we_i ? wb_sel_i : 4'b0;
+  assign mem_addr_o  = wb_adr_i[ADDR_WIDTH+1:2]; // Word-aligned
+  assign mem_wdata_o = wb_dat_i;
+  assign wb_dat_o    = mem_rdata_i;
+
+endmodule</pre>
+
+  <div class="callout info">
+    <div class="callout-title">ECC Option</div>
+    When <code>ECC_ENABLE=1</code>, the controller adds 7 parity bits per 32-bit word (Hamming SECDED).
+    This increases DFFRAM width to 39 bits and adds ~500 gates for the encoder/decoder. For this
+    educational design, ECC is disabled by default to save area.
+  </div>
+
+  <h2 id="boot-rom">Boot ROM (4 KB)</h2>
+
+  <p>The boot ROM is synthesized directly — no memory macro needed. It contains the initial boot
+     code that runs at reset and jumps to either SRAM or SPI flash:</p>
+
+<pre>module boot_rom #(
+  parameter int ADDR_WIDTH = 10,  // 1024 words = 4 KB
+  parameter     INIT_FILE  = "boot.mem"
+)(
+  input  logic              clk_i,
+  input  logic [ADDR_WIDTH-1:0] addr_i,
+  output logic [31:0]       data_o
+);
+
+  logic [31:0] mem [0:2**ADDR_WIDTH-1];
+
+  initial begin
+    $readmemh(INIT_FILE, mem);
+  end
+
+  always_ff @(posedge clk_i) begin
+    data_o &lt;= mem[addr_i];
+  end
+
+endmodule</pre>
+
+  <h3 id="boot-code">Boot Code</h3>
+
+  <p>Minimal boot code at reset vector (<code>0x00100000</code>):</p>
+
+<pre># boot.S — Minimal Ibex boot code
+.section .text.start, "ax"
+.global _start
+
+_start:
+    # Set stack pointer to top of SRAM
+    li      sp, 0x00103000      # 0x00101000 + 8KB
+
+    # Clear BSS
+    la      a0, _bss_start
+    la      a1, _bss_end
+clear_bss:
+    bge     a0, a1, bss_done
+    sw      zero, 0(a0)
+    addi    a0, a0, 4
+    j       clear_bss
+bss_done:
+
+    # Jump to main (in SRAM or SPI XIP)
+    call    main
+
+    # Halt if main returns
+halt:
+    wfi
+    j       halt</pre>
+
+  <h2 id="spi-xip">SPI Flash XIP Controller</h2>
+
+  <p>With only 8 KB of on-chip SRAM, an SPI flash controller with execute-in-place (XIP) is essential
+     for running larger programs. The controller memory-maps an external SPI NOR flash at
+     <code>0x20000000</code>.</p>
+
+  <h3 id="spi-design">Design</h3>
+
+<pre>module spi_flash_xip #(
+  parameter CLK_DIV = 4     // SPI clock = sys_clk / (2*CLK_DIV)
+)(
+  input  logic        clk_i,
+  input  logic        rst_ni,
+
+  // Wishbone slave interface
+  input  logic        wb_cyc_i,
+  input  logic        wb_stb_i,
+  input  logic [23:0] wb_adr_i,    // 24-bit flash address
+  output logic [31:0] wb_dat_o,
+  output logic        wb_ack_o,
+  output logic        wb_stall_o,
+
+  // SPI signals (directly to pads)
+  output logic        spi_sck_o,
+  output logic        spi_csn_o,
+  output logic        spi_mosi_o,
+  input  logic        spi_miso_i
+);
+
+  // State machine: IDLE → CMD → ADDR → DATA → DONE
+  typedef enum logic [2:0] {
+    S_IDLE, S_CMD, S_ADDR, S_DATA, S_ACK
+  } state_e;
+
+  state_e state_q;
+  logic [7:0]  shift_reg;
+  logic [31:0] data_reg;
+  logic [5:0]  bit_cnt;
+  logic [7:0]  clk_cnt;
+
+  // Read command 0x03 + 24-bit address + 32 bits data
+  // Total: 8 + 24 + 32 = 64 SPI clock cycles per access
+
+  // ... (full state machine implementation)
+  // Generates SPI_SCK from clock divider
+  // Shifts out CMD (0x03) + ADDR (24-bit)
+  // Shifts in 32 bits of read data
+  // Asserts wb_ack_o when complete
+
+endmodule</pre>
+
+  <div class="callout info">
+    <div class="callout-title">XIP Performance</div>
+    At 20 MHz system clock with CLK_DIV=4, the SPI clock is 2.5 MHz. Each 32-bit read takes
+    64 SPI cycles = ~26 &micro;s. This is slow but adequate for instruction fetch of infrequently
+    accessed code. Hot loops should run from SRAM.
+  </div>
+
+  <h3 id="spi-usage">Typical Usage</h3>
+
+  <ol>
+    <li>Boot ROM initializes SPI controller</li>
+    <li>Boot ROM copies small program from SPI flash into SRAM (fast path)</li>
+    <li>Or: CPU fetches instructions directly from SPI XIP region (slow path)</li>
+    <li>FreeRTOS kernel in SRAM, application tasks can XIP from flash</li>
+  </ol>
+
+  <h2 id="removed">What Was Removed</h2>
+
+  <p>Compared to OpenTitan Earl Grey:</p>
+
+  <table>
+    <tr><th>OpenTitan Memory</th><th>Status</th><th>Why</th></tr>
+    <tr><td>256 KB Flash (eFlash)</td><td>Removed</td><td>No embedded flash in GF180MCU; replaced by SPI XIP</td></tr>
+    <tr><td>OTP Controller</td><td>Removed</td><td>No OTP fuses in GF180MCU; requires analog IP</td></tr>
+    <tr><td>Flash Controller</td><td>Removed</td><td>Depends on eFlash</td></tr>
+    <tr><td>Scrambled SRAM</td><td>Removed</td><td>Security feature; ~3 kGE overhead</td></tr>
+    <tr><td>ROM (64 KB)</td><td>Reduced to 4 KB</td><td>Only boot code needed</td></tr>
+    <tr><td>SRAM (128 KB)</td><td>Reduced to 8 KB</td><td>Area constraint (Caravel); SPI XIP for code</td></tr>
+  </table>
+
+  <div class="nav-buttons">
+    <a href="02_sv_conversion.html" class="nav-btn">&larr; SV → Verilog</a>
+    <a href="04_simulation.html" class="nav-btn">Next: Simulation &rarr;</a>
+  </div>
+</main>
+
+<aside class="toc">
+  <div class="toc-title">On This Page</div>
+  <ul>
+    <li><a href="#architecture">Memory Architecture</a></li>
+    <li><a href="#dffram">DFFRAM: 8 KB SRAM</a>
+      <ul>
+        <li><a href="#dffram-generate">Generating</a></li>
+        <li><a href="#dffram-interface">Interface</a></li>
+        <li><a href="#dffram-area">Area Estimate</a></li>
+      </ul>
+    </li>
+    <li><a href="#sram-controller">SRAM Controller</a></li>
+    <li><a href="#boot-rom">Boot ROM (4 KB)</a></li>
+    <li><a href="#spi-xip">SPI Flash XIP</a></li>
+    <li><a href="#removed">What Was Removed</a></li>
+  </ul>
+</aside>
+
+<footer class="footer">
+  Minimal Ibex SoC Documentation &mdash; Educational Reference &mdash; Not for Production Use
+</footer>
+
+</body>
+</html>

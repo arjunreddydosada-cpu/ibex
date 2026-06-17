@@ -1,0 +1,114 @@
+Pavan
+
+1.what are the bugs found in your latest project?
+  [#      PCS.
+   #  me!: BUG is invalid count is not incrementing in the BLOCK_LOCK.
+   #      How you come across this bug?
+   #      How you resolved it?
+  ]  
+
+2.What is the use of virtual sequencer and virtual sequence in the uvm testbench?
+3.How to dump file in vcs?
+4.VCS commands to see waveform....etc?
+5.Implementation of scoreboard if two input streams pointing to scoreboard? how the {uvm_analysis_imp_suffix #(..) ...} implemented?
+6.write the constraint 
+           ->control bit of 8bits
+           randomize like {0th position is 0 and 4th position should be inverse AND 4th position is 1 and 0th position should be inverse #REST OF THE BITS SHOULD BE ZEROS}
+                          {else both can be '0'0/'1'1  #REST OF THE BITS CAN BE ANY VALUE}
+
+7.fork_join:
+
+        fork
+            st1;
+            st2;
+            st3;
+        join
+   
+    condition: disable the fork if anyone statement gets executed.
+
+8. start a sequence from another sequence.
+     ex: 
+           seq1.. object is created from top and seq1 is strated.
+  
+           seq2.. object created in seq1 and how to start the seq2 from seq1.
+
+9.uvm_callbacks implementation.
+10.system verilog callback implementation.   
+        
+
+Chaitra
+
+1.what is polymorphism in system verilog?
+
+2.what is the use of virtual sequencer in uvm testbench?
+
+3.what is static variable?
+
+4.How we access the static variable?
+
+5.How to override the constraints in extended class?
+
+6.How to corrupt the transaction object in the driver without changing the original functionalities in the driver?
+
+5.task run_phase(uvm_phase phase);
+           what is uvm_phase and phase?
+
+6.if we are using 2 modports inside the interface and we are using 2 agents,How we will access the modports inside the driver?
+
+7.we are using 2 agents,inside the 2 monitor we are using checkers,How to disable both the checkers at a time?
+
+8.class driver extends uvm_driver #(Transaction_class);
+              seq_item_port.get_next_item(req);--------in the driver class,if we are not parameterized with the transaction class where req is pointing to?
+
+9.which constructs are using in system verilog callbacks?
+
+10.what is the use of virtual_sequence in uvm testbench?
+
+
+
+BHUVAN
+
+1.Explain about your project in uvm environment?
+
+2.what is TLM ports and how to connect?
+
+3.start a sequence from another sequence.
+     ex: 
+           seq1 is declared in seq2
+  
+            how to start the seq1 from seq2.
+
+4.which constructs are using in system verilog callbacks?
+
+5.if you drive the 10 packets but your phase.raise obj(10)and phase.dropobjection(9)  what happen on that time phaseexecution will be executed or terminated or wait for packet?
+
+6.what is set_drain time? it uses?
+
+7.`uvm_declare_imp where it will point actually?
+
+8.What is the use of virtual sequencer and virtual sequence in the uvm testbench?
+
+9. where we create the object for virtual sequencer ?
+
+10.what are the bugs found in your latest project?
+       PCS.
+         How you come across this bug?
+        How you resolved it?
+        explain about one scenario of that bug?
+11. 
+
+
+Srivatsav
+
+1. Explain PCS environment ?
+2.In the PCS environment why you taken 2 monitors to compare in the Rx path of the DUT?
+3.When you start comparison of the queue in the scoreboard?
+4.How many analysis ports required in one monitor when you are using two monitors in the tx and rx path ?
+5.what is type of interface you are using?
+6.Have you done coverage in your project?
+7.What is Virtual sequencer?
+8.What is Virtual sequence ?
+9. What `uvm_do will do?
+10.What is a nested sequence?
+11.How you will connect the analysis port to analysis implementation port?  
+        

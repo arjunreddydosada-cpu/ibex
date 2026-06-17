@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Quick Start — Minimal Ibex SoC</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="prod-banner">
+  NOT FOR PRODUCTION — This is an educational reference design with no security hardening. See <a href="appendix_security.html" style="color:#fff;text-decoration:underline;">Security Implications</a>.
+</div>
+
+<button class="mobile-menu-btn" onclick="document.querySelector('.sidebar').classList.toggle('open')">&#9776;</button>
+
+<aside class="sidebar">
+  <div class="logo">Ibex → Silicon</div>
+  <nav><ul>
+    <li><a href="index.html">Overview</a></li>
+    <li class="section-label">Getting Started</li>
+    <li><a href="00_quick_start.html" class="active">Quick Start</a></li>
+    <li><a href="00_environment.html">Environment Setup</a></li>
+    <li class="section-label">Build Streams</li>
+    <li><a href="01_configuration.html">1. SoC Configuration</a></li>
+    <li><a href="02_sv_conversion.html">2. SV → Verilog</a></li>
+    <li><a href="03_memory_subsystem.html">3. Memory Subsystem</a></li>
+    <li><a href="04_simulation.html">4. Simulation</a></li>
+    <li><a href="05_fpga_validation.html">5. FPGA Validation</a></li>
+    <li><a href="06_synthesis.html">6. Synthesis</a></li>
+    <li><a href="07_pnr.html">7. Place &amp; Route</a></li>
+    <li><a href="08_gls.html">8. Gate-Level Sim</a></li>
+    <li><a href="09_tapeout.html">9. Tapeout</a></li>
+    <li class="section-label">Appendices</li>
+    <li><a href="appendix_ip_map.html">A. IP Map</a></li>
+    <li><a href="appendix_alternatives.html">B. Alternatives</a></li>
+    <li><a href="appendix_security.html">C. Security</a></li>
+  </ul></nav>
+</aside>
+
+<main class="content">
+  <h1>Quick Start</h1>
+  <p class="subtitle">See "Hello World" on a UART terminal in under 5 minutes</p>
+
+  <div class="callout info">
+    <div class="callout-title">Purpose</div>
+    This page lets you verify the design works <em>before</em> committing to the full build flow.
+    Choose either the simulation path (no hardware needed) or FPGA path (Arty A7 required).
+  </div>
+
+  <h2 id="option-a">Option A: Verilator Simulation (No Hardware)</h2>
+
+  <h3 id="prereqs-sim">Prerequisites</h3>
+  <ul>
+    <li>Linux or macOS with a C++ compiler</li>
+    <li>Verilator 5.x installed (see <a href="00_environment.html">Environment Setup</a>)</li>
+    <li>RISC-V GCC toolchain</li>
+  </ul>
+
+  <h3 id="steps-sim">Steps</h3>
+
+  <p><strong>1. Clone ibex-demo-system:</strong></p>
+<pre>git clone https://github.com/lowRISC/ibex-demo-system.git
+cd ibex-demo-system
+git submodule update --init --recursive</pre>
+
+  <p><strong>2. Build the Verilator simulation model:</strong></p>
+<pre># Install Python dependencies
+pip3 install -r python-requirements.txt
+
+# Build the simulator
+fusesoc --cores-root=. run --target=sim --tool=verilator \
+  --setup --build lowrisc:ibex:demo_system</pre>
+
+  <p><strong>3. Build the "Hello World" firmware:</strong></p>
+<pre># Build software
+make -C sw
+
+# The binary is at sw/build/demo/hello_world/demo</pre>
+
+  <p><strong>4. Run the simulation:</strong></p>
+<pre># Run with UART output to terminal
+./build/lowrisc_ibex_demo_system_0/sim-verilator/Vibex_demo_system \
+  --meminit=ram,sw/build/demo/hello_world/demo</pre>
+
+  <p><strong>5. Expected output:</strong></p>
+<pre>Hello World!
+=========================
+  ibex-demo-system
+=========================</pre>
+
+  <div class="callout success">
+    <div class="callout-title">Success</div>
+    If you see "Hello World!" in the terminal, the Ibex CPU is executing code correctly.
+    You now have a working simulation environment. Proceed to <a href="00_environment.html">Environment Setup</a>
+    to install the full tool chain.
+  </div>
+
+  <h2 id="option-b">Option B: FPGA on Arty A7 (Hardware Required)</h2>
+
+  <h3 id="prereqs-fpga">Prerequisites</h3>
+  <ul>
+    <li>Digilent Arty A7-35T board</li>
+    <li>Vivado WebPACK 2023.x or later (free license)</li>
+    <li>USB cable (micro-USB for FTDI UART + programming)</li>
+    <li>RISC-V GCC toolchain</li>
+  </ul>
+
+  <h3 id="steps-fpga">Steps</h3>
+
+  <p><strong>1. Clone and build:</strong></p>
+<pre>git clone https://github.com/lowRISC/ibex-demo-system.git
+cd ibex-demo-system
+git submodule update --init --recursive
+pip3 install -r python-requirements.txt</pre>
+
+  <p><strong>2. Generate the FPGA bitstream:</strong></p>
+<pre>fusesoc --cores-root=. run --target=synth --tool=vivado \
+  --setup --build lowrisc:ibex:demo_system</pre>
+
+  <div class="callout info">
+    <div class="callout-title">Build Time</div>
+    The Vivado build takes 10–20 minutes depending on your machine. The bitstream will be at
+    <code>build/lowrisc_ibex_demo_system_0/synth-vivado/lowrisc_ibex_demo_system_0.bit</code>.
+  </div>
+
+  <p><strong>3. Program the board:</strong></p>
+<pre># Using Vivado Hardware Manager or OpenOCD
+vivado -mode batch -source program.tcl
+
+# Or use openFPGALoader
+openFPGALoader -b arty_a7_35t \
+  build/lowrisc_ibex_demo_system_0/synth-vivado/lowrisc_ibex_demo_system_0.bit</pre>
+
+  <p><strong>4. Connect UART (FTDI USB-UART on board):</strong></p>
+<pre># Linux
+screen /dev/ttyUSB0 115200
+
+# macOS
+screen /dev/tty.usbserial-* 115200</pre>
+
+  <p><strong>5. Load firmware via JTAG:</strong></p>
+<pre>make -C sw
+# Load using OpenOCD + GDB
+openocd -f openocd-cfg.tcl &amp;
+riscv32-unknown-elf-gdb -ex "target remote :3333" \
+  -ex "load" sw/build/demo/hello_world/demo</pre>
+
+  <p><strong>Expected output on UART terminal:</strong></p>
+<pre>Hello World!
+=========================
+  ibex-demo-system
+=========================</pre>
+
+  <h2 id="next-steps">Next Steps</h2>
+  <p>Now that you've confirmed the design works:</p>
+  <ol>
+    <li><a href="00_environment.html">Set up the full environment</a> — install all open-source EDA tools</li>
+    <li><a href="01_configuration.html">Configure the SoC</a> — fork ibex-demo-system, add Wishbone + SPI flash</li>
+    <li>Follow the streams in order (1 → 9) to reach tapeout</li>
+  </ol>
+
+  <div class="nav-buttons">
+    <a href="index.html" class="nav-btn">&larr; Overview</a>
+    <a href="00_environment.html" class="nav-btn">Next: Environment Setup &rarr;</a>
+  </div>
+</main>
+
+<aside class="toc">
+  <div class="toc-title">On This Page</div>
+  <ul>
+    <li><a href="#option-a">Option A: Verilator Sim</a></li>
+    <li><a href="#option-b">Option B: FPGA (Arty A7)</a></li>
+    <li><a href="#next-steps">Next Steps</a></li>
+  </ul>
+</aside>
+
+<footer class="footer">
+  Minimal Ibex SoC Documentation &mdash; Educational Reference &mdash; Not for Production Use
+</footer>
+
+</body>
+</html>

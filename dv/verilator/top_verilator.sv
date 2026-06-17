@@ -12,13 +12,14 @@ module top_verilator (input logic clk_i, rst_ni);
 
   // Instantiating the Ibex Demo System.
   ibex_demo_system #(
-    .GpiWidth       ( 8                   ),
-    .GpoWidth       ( 16                  ),
-    .PwmWidth       ( 12                  ),
-    .ClockFrequency ( ClockFrequency      ),
-    .BaudRate       ( BaudRate            ),
-    .RegFile        ( ibex_pkg::RegFileFF )
-  ) u_ibex_demo_system (
+    .GpiWidth       ( 8 ),
+    .GpoWidth       ( 16 ),
+    .PwmWidth       ( 12 ),
+    .ClockFrequency ( ClockFrequency ),
+    .BaudRate       ( BaudRate ),
+    .RegFile        ( ibex_pkg::RegFileFF ),
+    .SRAMInitFile   ("ram.vmem")
+) u_ibex_demo_system (
     //Input
     .clk_sys_i (clk_i),
     .rst_sys_ni(rst_ni),

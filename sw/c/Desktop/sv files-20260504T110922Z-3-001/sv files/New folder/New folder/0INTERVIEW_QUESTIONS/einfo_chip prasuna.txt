@@ -1,0 +1,34 @@
+1.interduce about your self 
+2.have you worked on axi
+3.explain about AHB
+4.what are diffrent types of transfers in AHB
+5.how the wait states will be inserted by slave and master 
+6.what are diffrent types of BURST.
+7.Explain about wrapping 
+8.for any project explain about test plan( PCIE data link layer )
+9.AHB master and diffrent APB slaves are there what is your verification plan to verify AHB TO APB brige
+10.explain about your latest project INTEL_PSV_COE(RCR)
+11.what are the features of DMA
+12.if test is failed what is your approch to debug
+13.have you written any test cases 
+14.in class var is declared and dynamic array for even index var should assign even number for odd index it should assign odd number to var write a constarint for that
+15. write a constraint that varible should randomize between 100 to 500
+16class b extends class a
+   b b1=new();
+   a a1=new();
+    a1=b1;
+    b1=a1;
+is it corect if not what is prob how u will overcome that
+17.how you will assert a signal afer 1 clk cycle write a code for that
+18.in interface interupt signal is there in any componnent @(posedge clk)after 100 usec it should assert how u will write in fork join
+19. at rising edge after 2 clock cycles a should be assert 
+20. how u will make agent as passive 
+21. uvm phases 
+21. how the data intigrity checks will happen how you implemented in scoreboard expalin 
+22. how the interface is connected to dut.
+23.in which component analysis ports are connected.
+24.explain virtual interface and explain how vif is points to interface 
+
+
+
+

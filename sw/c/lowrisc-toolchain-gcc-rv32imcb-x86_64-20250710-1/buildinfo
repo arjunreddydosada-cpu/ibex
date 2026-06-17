@@ -1,0 +1,16 @@
+Report toolchain bugs to toolchains@lowrisc.org (include this file)
+
+lowRISC toolchain config:  lowrisc-toolchain-gcc-rv32imcb
+lowRISC toolchain version: 20250710-1
+
+GCC version:
+  riscv32-unknown-elf-gcc (crosstool-NG 1.26.0_rc1) 10.2.0
+
+Crosstool-ng version:
+  This is crosstool-NG version 1.26.0_rc1
+  (git: https://github.com/crosstool-ng/crosstool-ng.git 5a09578b6798f426b62d97b2ece1ba5e7b82990b)
+
+C Flags:
+  -march=rv32imc_zba_zbb_zbc_zbs -mabi=ilp32 -mcmodel=medany 
+
+Built at Thu Jul 10 09:45:16 UTC 2025 on 0acf1c6d4870

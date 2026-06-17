@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Stream 1: SoC Configuration — Minimal Ibex SoC</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="prod-banner">
+  NOT FOR PRODUCTION — This is an educational reference design with no security hardening. See <a href="appendix_security.html" style="color:#fff;text-decoration:underline;">Security Implications</a>.
+</div>
+
+<button class="mobile-menu-btn" onclick="document.querySelector('.sidebar').classList.toggle('open')">&#9776;</button>
+
+<aside class="sidebar">
+  <div class="logo">Ibex → Silicon</div>
+  <nav><ul>
+    <li><a href="index.html">Overview</a></li>
+    <li class="section-label">Getting Started</li>
+    <li><a href="00_quick_start.html">Quick Start</a></li>
+    <li><a href="00_environment.html">Environment Setup</a></li>
+    <li class="section-label">Build Streams</li>
+    <li><a href="01_configuration.html" class="active">1. SoC Configuration</a></li>
+    <li><a href="02_sv_conversion.html">2. SV → Verilog</a></li>
+    <li><a href="03_memory_subsystem.html">3. Memory Subsystem</a></li>
+    <li><a href="04_simulation.html">4. Simulation</a></li>
+    <li><a href="05_fpga_validation.html">5. FPGA Validation</a></li>
+    <li><a href="06_synthesis.html">6. Synthesis</a></li>
+    <li><a href="07_pnr.html">7. Place &amp; Route</a></li>
+    <li><a href="08_gls.html">8. Gate-Level Sim</a></li>
+    <li><a href="09_tapeout.html">9. Tapeout</a></li>
+    <li class="section-label">Appendices</li>
+    <li><a href="appendix_ip_map.html">A. IP Map</a></li>
+    <li><a href="appendix_alternatives.html">B. Alternatives</a></li>
+    <li><a href="appendix_security.html">C. Security</a></li>
+  </ul></nav>
+</aside>
+
+<main class="content">
+  <h1>Stream 1: SoC Configuration</h1>
+  <p class="subtitle">Fork ibex-demo-system and configure the minimal SoC for ASIC tapeout</p>
+
+  <h2 id="starting-point">Starting Point: ibex-demo-system</h2>
+
+  <p><a href="https://github.com/lowRISC/ibex-demo-system">ibex-demo-system</a> is lowRISC's minimal Ibex SoC
+     targeting the Arty A7 FPGA. It provides:</p>
+  <ul>
+    <li>Ibex core (RV32IMC) with debug module</li>
+    <li>SRAM (FPGA block RAM)</li>
+    <li>UART peripheral</li>
+    <li>GPIO</li>
+    <li>Timer</li>
+    <li>SPI peripheral</li>
+    <li>FuseSoC build system</li>
+  </ul>
+
+  <div class="callout warning">
+    <div class="callout-title">Why Not topgen?</div>
+    OpenTitan's <code>topgen</code> is tightly coupled to the Earl Grey SoC — it assumes the full security
+    architecture (keymgr, OTP, lifecycle, alert handler). Removing security IPs creates cascading dependency
+    failures. <code>ibex-demo-system</code> was designed to be minimal from the start.
+  </div>
+
+  <h2 id="fork">Fork and Modify</h2>
+
+<pre># Fork on GitHub, then:
+git clone https://github.com/YOUR_USER/ibex-demo-system.git
+cd ibex-demo-system
+git submodule update --init --recursive
+git checkout -b minimal-asic</pre>
+
+  <h2 id="ibex-config">Ibex Core Configuration</h2>
+
+  <p>The core parameters in <code>rtl/system/ibex_demo_system.sv</code>:</p>
+
+<pre>ibex_top #(
+  .PMPEnable        (1'b0),       // No PMP (see security appendix)
+  .PMPGranularity   (0),
+  .PMPNumRegions    (0),
+  .MHPMCounterNum   (0),          // No perf counters (saves area)
+  .MHPMCounterWidth (40),
+  .RV32E            (1'b0),       // Full 32 registers
+  .RV32M            (ibex_pkg::RV32MSingleCycle),
+  .RV32B            (ibex_pkg::RV32BNone),  // No bitmanip
+  .WritebackStage   (1'b0),       // 2-stage pipeline (area)
+  .ICache           (1'b0),       // No ICache
+  .ICacheECC        (1'b0),
+  .BranchPrediction (1'b0),       // No branch prediction
+  .DbgTriggerEn     (1'b0),       // No debug triggers
+  .SecureIbex       (1'b0),       // No security features
+  .ICacheScramble   (1'b0),
+  .DmHaltAddr       (32'h00100000),
+  .DmExceptionAddr  (32'h00100000)
+) u_ibex_top (
+  // ...
+);</pre>
+
+  <div class="callout info">
+    <div class="callout-title">Gate Count Impact</div>
+    This configuration yields ~25 kGE for the Ibex core. Adding <code>RV32MSingleCycle</code> uses a
+    fast multiplier (~3 kGE extra). <code>WritebackStage=0</code> saves ~2 kGE but limits frequency.
+    At 20 MHz ASIC target, the 2-stage pipeline is sufficient.
+  </div>
+
+  <h2 id="bus">Bus Architecture: Wishbone</h2>
+
+  <p>The ibex-demo-system uses an internal bus that we bridge to Wishbone for Caravel compatibility:</p>
+
+  <h3>OBI-to-Wishbone Bridge</h3>
+  <p>Ibex's data and instruction ports use the OBI (Open Bus Interface) protocol. We need a single
+     bridge to Wishbone B4 pipelined:</p>
+
+<pre>module obi2wb #(
+  parameter AW = 32,
+  parameter DW = 32
+)(
+  input  logic             clk_i,
+  input  logic             rst_ni,
+
+  // OBI interface (from Ibex)
+  input  logic             obi_req_i,
+  output logic             obi_gnt_o,
+  input  logic [AW-1:0]    obi_addr_i,
+  input  logic             obi_we_i,
+  input  logic [DW/8-1:0]  obi_be_i,
+  input  logic [DW-1:0]    obi_wdata_i,
+  output logic             obi_rvalid_o,
+  output logic [DW-1:0]    obi_rdata_o,
+
+  // Wishbone B4 pipelined (to bus)
+  output logic             wb_cyc_o,
+  output logic             wb_stb_o,
+  output logic             wb_we_o,
+  output logic [AW-1:0]    wb_adr_o,
+  output logic [DW-1:0]    wb_dat_o,
+  output logic [DW/8-1:0]  wb_sel_o,
+  input  logic             wb_ack_i,
+  input  logic [DW-1:0]    wb_dat_i,
+  input  logic             wb_stall_i
+);
+
+  // Bridge logic: OBI request → WB cycle
+  typedef enum logic [1:0] {
+    IDLE, WAIT_ACK
+  } state_e;
+
+  state_e state_q, state_d;
+
+  always_ff @(posedge clk_i or negedge rst_ni) begin
+    if (!rst_ni) state_q &lt;= IDLE;
+    else         state_q &lt;= state_d;
+  end
+
+  always_comb begin
+    state_d     = state_q;
+    wb_cyc_o    = 1'b0;
+    wb_stb_o    = 1'b0;
+    wb_we_o     = 1'b0;
+    wb_adr_o    = obi_addr_i;
+    wb_dat_o    = obi_wdata_i;
+    wb_sel_o    = obi_be_i;
+    obi_gnt_o   = 1'b0;
+    obi_rvalid_o = 1'b0;
+    obi_rdata_o  = wb_dat_i;
+
+    case (state_q)
+      IDLE: begin
+        if (obi_req_i) begin
+          wb_cyc_o  = 1'b1;
+          wb_stb_o  = 1'b1;
+          wb_we_o   = obi_we_i;
+          if (!wb_stall_i) begin
+            obi_gnt_o = 1'b1;
+            state_d   = WAIT_ACK;
+          end
+        end
+      end
+
+      WAIT_ACK: begin
+        wb_cyc_o = 1'b1;
+        if (wb_ack_i) begin
+          obi_rvalid_o = 1'b1;
+          state_d      = IDLE;
+        end
+      end
+
+      default: state_d = IDLE;
+    endcase
+  end
+
+endmodule</pre>
+
+  <h2 id="memory-map">Memory Map</h2>
+
+  <table class="memory-map">
+    <tr><th>Start</th><th>End</th><th>Size</th><th>Peripheral</th><th>Notes</th></tr>
+    <tr><td><code>0x0010_0000</code></td><td><code>0x0010_0FFF</code></td><td>4 KB</td><td>Boot ROM</td><td>Reset vector; synthesized</td></tr>
+    <tr><td><code>0x0010_1000</code></td><td><code>0x0010_2FFF</code></td><td>8 KB</td><td>SRAM</td><td>DFFRAM macro via SRAM Controller</td></tr>
+    <tr><td><code>0x2000_0000</code></td><td><code>0x2FFF_FFFF</code></td><td>256 MB</td><td>SPI Flash XIP</td><td>External memory-mapped</td></tr>
+    <tr><td><code>0x4000_0000</code></td><td><code>0x4000_00FF</code></td><td>256 B</td><td>UART</td><td>TX, RX, status, control</td></tr>
+    <tr><td><code>0x4000_0100</code></td><td><code>0x4000_01FF</code></td><td>256 B</td><td>GPIO</td><td>8-bit, input/output/direction</td></tr>
+    <tr><td><code>0x4000_0200</code></td><td><code>0x4000_02FF</code></td><td>256 B</td><td>RV Timer</td><td>RISC-V mtime/mtimecmp</td></tr>
+    <tr><td><code>0x4000_0300</code></td><td><code>0x4000_03FF</code></td><td>256 B</td><td>SPI Control</td><td>SPI flash config registers</td></tr>
+    <tr><td><code>0x4000_0400</code></td><td><code>0x4000_04FF</code></td><td>256 B</td><td>I2C</td><td>I2C master controller</td></tr>
+    <tr><td><code>0x4000_0500</code></td><td><code>0x4000_05FF</code></td><td>256 B</td><td>SPI Host</td><td>General-purpose SPI master</td></tr>
+  </table>
+
+  <h2 id="interrupts">Interrupt Architecture</h2>
+
+  <p>With only 3–4 interrupt sources, a full <code>rv_plic</code> is unnecessary overhead (~5 kGE).
+     Instead, wire interrupts directly to Ibex's fast local interrupt inputs:</p>
+
+  <table>
+    <tr><th>IRQ #</th><th>Source</th><th>Ibex Input</th></tr>
+    <tr><td>16</td><td>UART RX ready</td><td><code>irq_fast_i[0]</code></td></tr>
+    <tr><td>17</td><td>UART TX empty</td><td><code>irq_fast_i[1]</code></td></tr>
+    <tr><td>18</td><td>Timer compare</td><td><code>irq_fast_i[2]</code></td></tr>
+    <tr><td>19</td><td>GPIO change</td><td><code>irq_fast_i[3]</code></td></tr>
+    <tr><td>20</td><td>I2C transfer complete</td><td><code>irq_fast_i[4]</code></td></tr>
+    <tr><td>21</td><td>I2C arbitration lost</td><td><code>irq_fast_i[5]</code></td></tr>
+    <tr><td>22</td><td>SPI Host transfer done</td><td><code>irq_fast_i[6]</code></td></tr>
+  </table>
+
+  <div class="callout info">
+    <div class="callout-title">Ibex Fast Interrupts</div>
+    Ibex supports 15 fast local interrupts (<code>irq_fast_i[14:0]</code>) in addition to the standard
+    RISC-V external, software, and timer interrupts. With 7 sources used, there are still 8
+    fast IRQ inputs available for future expansion.
+  </div>
+
+  <h2 id="spi-flash">SPI Flash XIP Controller</h2>
+
+  <p>With only 8 KB SRAM, an SPI flash controller with execute-in-place (XIP) is essential for
+     running larger programs like FreeRTOS. The controller provides:</p>
+
+  <ul>
+    <li>Memory-mapped read access at <code>0x2000_0000</code></li>
+    <li>SPI Mode 0 (CPOL=0, CPHA=0)</li>
+    <li>Single-bit SPI (not QSPI — simpler, fewer pins)</li>
+    <li>Read command <code>0x03</code> with 24-bit address</li>
+    <li>Optional: configurable clock divider for SPI SCK</li>
+  </ul>
+
+  <p>See <a href="03_memory_subsystem.html">Stream 3: Memory Subsystem</a> for the full implementation.</p>
+
+  <h2 id="top-level">Top-Level Modifications</h2>
+
+  <p>Key changes to <code>ibex_demo_system.sv</code>:</p>
+
+  <ol>
+    <li>Replace FPGA block RAM with DFFRAM instance port (8 KB via SRAM Controller)</li>
+    <li>Add OBI-to-Wishbone bridge for Caravel interface</li>
+    <li>Add SPI flash XIP controller</li>
+    <li>Add I2C master controller (sensor/peripheral communication)</li>
+    <li>Add SPI Host controller (general-purpose SPI master)</li>
+    <li>Add SRAM Controller (byte-write enables, bus error on unmapped access)</li>
+    <li>Remove <code>rv_plic</code> — wire 7 interrupts directly</li>
+    <li>Add Caravel Wishbone slave interface for management SoC access</li>
+    <li>Connect <code>vccd1</code>/<code>vssd1</code> power pins</li>
+  </ol>
+
+  <h2 id="gate-count">Estimated Gate Count</h2>
+
+  <table>
+    <tr><th>Block</th><th>Est. Gates</th><th>Notes</th></tr>
+    <tr><td>Ibex Core (RV32IMC, 2-stage)</td><td class="gate-count">~25,000</td><td>Standard config, no security</td></tr>
+    <tr><td>Debug Module (JTAG)</td><td class="gate-count">~3,000</td><td>RISC-V debug spec 0.13</td></tr>
+    <tr><td>OBI-to-WB Bridge</td><td class="gate-count">~500</td><td>Simple state machine</td></tr>
+    <tr><td>UART</td><td class="gate-count">~1,500</td><td>TX + RX + FIFO</td></tr>
+    <tr><td>GPIO (8-bit)</td><td class="gate-count">~300</td><td>Input/output/direction</td></tr>
+    <tr><td>RV Timer</td><td class="gate-count">~800</td><td>mtime + mtimecmp</td></tr>
+    <tr><td>SPI Flash XIP</td><td class="gate-count">~1,500</td><td>Controller + address decode</td></tr>
+    <tr><td>I2C Controller</td><td class="gate-count">~3,000</td><td>Standard I2C master</td></tr>
+    <tr><td>SPI Host Controller</td><td class="gate-count">~3,000</td><td>General-purpose SPI master</td></tr>
+    <tr><td>SRAM Controller</td><td class="gate-count">~2,000</td><td>Byte-write, bus error, optional ECC</td></tr>
+    <tr><td>Bus interconnect</td><td class="gate-count">~1,500</td><td>Address decode + mux (expanded)</td></tr>
+    <tr><td>Boot ROM (4 KB)</td><td class="gate-count">~2,000</td><td>Synthesized LUTs</td></tr>
+    <tr><td><strong>Total (excl. SRAM)</strong></td><td class="gate-count"><strong>~44,100</strong></td><td></td></tr>
+  </table>
+
+  <div class="callout success">
+    <div class="callout-title">Area Feasibility</div>
+    At ~44 kGE logic (~4.0 mm²) + 8 KB DFFRAM (~1.8 mm²) = ~5.8 mm², this design fits comfortably
+    within the Caravel user area (~10 mm²) on GF180MCU 180nm with ~29% margin.
+  </div>
+
+  <div class="nav-buttons">
+    <a href="00_environment.html" class="nav-btn">&larr; Environment Setup</a>
+    <a href="02_sv_conversion.html" class="nav-btn">Next: SV → Verilog &rarr;</a>
+  </div>
+</main>
+
+<aside class="toc">
+  <div class="toc-title">On This Page</div>
+  <ul>
+    <li><a href="#starting-point">Starting Point</a></li>
+    <li><a href="#fork">Fork and Modify</a></li>
+    <li><a href="#ibex-config">Ibex Core Config</a></li>
+    <li><a href="#bus">Bus: Wishbone</a></li>
+    <li><a href="#memory-map">Memory Map</a></li>
+    <li><a href="#interrupts">Interrupts</a></li>
+    <li><a href="#spi-flash">SPI Flash XIP</a></li>
+    <li><a href="#top-level">Top-Level Mods</a></li>
+    <li><a href="#gate-count">Gate Count</a></li>
+  </ul>
+</aside>
+
+<footer class="footer">
+  Minimal Ibex SoC Documentation &mdash; Educational Reference &mdash; Not for Production Use
+</footer>
+
+</body>
+</html>

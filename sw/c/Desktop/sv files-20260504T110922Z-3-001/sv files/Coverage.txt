@@ -1,0 +1,80 @@
+All about Coverage 
+1) Why do we need Coverage? 
+    ANS - Code coverage is necessary, but not sufficient. Code coverage tells you your code has been exercised by a test.
+          but says nothing about the correctness of code or the test for that matter.
+   -> If I am neglected any one of them what will happen.
+       ANS - The point of RTL Verification is to catch as many hardware bugs as you can as soon as you can.
+	     The cost of fixing bugs goes up the longer it takes to find the bug. So “Coverage” is a set of metrics used to 
+             reduce the potential that there are outstanding bugs in your design.
+
+
+Functional Coverage is a way of tracing the fact that your test has exercised a set of requirements and that those requirements have been met.
+2) What is Coverage? 
+3) What is Code coverage? 
+4) What is Functional coverage? 
+5) What is the difference between Code and Functional Coverage? 
+6) Explain me the reason when code coverage is 100% and functional coverage is not 100%? 
+7) Explain to me the reason when code coverage is not 100% and functional coverage is 100%? 
+8) What are different types of bins in functional coverage? 
+9) What is the difference between implicit and explicit bins? 
+10) What are transition bins? 
+11) What is the difference between ignore and illegal bins? 
+12) What are wild card bins?
+13) What is missing in Code coverage? 
+14) What is missing in Functional coverage? 
+15) What is the difference between testplan, vplan and functional coverage? 
+16) If I miss writing functional coverage for one feature and on test case for that feature, So how do you catch that issue? 
+17) Write the functional coverage for APB, SPI,I2C, UART protocols? 
+18) How do you setup the coverage flow for your design, What are the inputs required? 
+19) For your project did you achieve 100% code and functional coverage? 
+20) What are exclusions and why we need them? 
+21) What are the challenges you faced while doing coverage?
+
+
+22) what is ignore bin? what is the usage of the ignore bins?
+  ANS   - The key benefit of ignore_bins is excluding values that overlap with the explicit bins. 
+	   Remember that as soon as you specify explicit bins in a coverpoint, 
+           any bin value not specified is already ignored.
+
+	coverpoint p {
+   		bins exp[]= {[1:100]};
+   		ignore_bins ign = {23,45,67};
+		}
+							versus having to write
+
+	coverpoint p {
+   		bins exp[]= {[1:22],[24:44],[46:66],[68:100]};
+	}
+
+
+23) does ignore bin will have any counter to increment when the values  hit which have been mentions as ignore bin?
+   ANS-  Yes, ignore bins will have their coverage counters incremented when the specified values are hit. 
+         This is because ignore bins are used to exclude certain values from being included in the overall coverage calculation 
+         but still allow you to monitor their occurrence for debugging purposes and to confirm that the ignored 
+         conditions are indeed being met during simulation. 
+
+
+24) what is an illegal bin?
+  ANS - An illegal bin is a SystemVerilog functional coverage feature that defines combinations of signals or transitions
+        that should never occur during simulation.
+
+
+25) what will happen when an illegal bin has been hit?
+   ANS -All values or transitions associated with illegal bins are excluded from coverage. If they occur, a run-time error
+        is issued. Illegal bins take precedence over any other bins, that is, they will result in a run-time error even if
+        they are also included in another bin.
+
+26) what is embedded covergroup?
+  ANS -Embedde covergroup is nothing but when the covergroup is declared inside the class then it is said to embedded covergroup.
+
+27) what is the difference between the goto(->) and non consecutive repetiton?
+  ANS  -> goto repetiton : it is nothing but ( 1=>3(->3)=>4)
+                                          1=>3...(n)=>3...(n)=>3=>4
+
+     after repeating next transition will come
+
+   -> non consecutive : it is nothing but ( 1=>3(=3)=>4)
+                                          1=>3...(n)=>3...(n)=>3...(n)=>4
+
+
+   after repeating next trasition will not come direction it will take some random value then the next transition will come

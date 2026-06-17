@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Environment Setup — Minimal Ibex SoC</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="prod-banner">
+  NOT FOR PRODUCTION — This is an educational reference design with no security hardening. See <a href="appendix_security.html" style="color:#fff;text-decoration:underline;">Security Implications</a>.
+</div>
+
+<button class="mobile-menu-btn" onclick="document.querySelector('.sidebar').classList.toggle('open')">&#9776;</button>
+
+<aside class="sidebar">
+  <div class="logo">Ibex → Silicon</div>
+  <nav><ul>
+    <li><a href="index.html">Overview</a></li>
+    <li class="section-label">Getting Started</li>
+    <li><a href="00_quick_start.html">Quick Start</a></li>
+    <li><a href="00_environment.html" class="active">Environment Setup</a></li>
+    <li class="section-label">Build Streams</li>
+    <li><a href="01_configuration.html">1. SoC Configuration</a></li>
+    <li><a href="02_sv_conversion.html">2. SV → Verilog</a></li>
+    <li><a href="03_memory_subsystem.html">3. Memory Subsystem</a></li>
+    <li><a href="04_simulation.html">4. Simulation</a></li>
+    <li><a href="05_fpga_validation.html">5. FPGA Validation</a></li>
+    <li><a href="06_synthesis.html">6. Synthesis</a></li>
+    <li><a href="07_pnr.html">7. Place &amp; Route</a></li>
+    <li><a href="08_gls.html">8. Gate-Level Sim</a></li>
+    <li><a href="09_tapeout.html">9. Tapeout</a></li>
+    <li class="section-label">Appendices</li>
+    <li><a href="appendix_ip_map.html">A. IP Map</a></li>
+    <li><a href="appendix_alternatives.html">B. Alternatives</a></li>
+    <li><a href="appendix_security.html">C. Security</a></li>
+  </ul></nav>
+</aside>
+
+<main class="content">
+  <h1>Stream 0: Environment Setup</h1>
+  <p class="subtitle">Install all tools needed for the RTL-to-GDSII flow</p>
+
+  <div class="callout info">
+    <div class="callout-title">Two Options</div>
+    Install tools natively (recommended for FPGA work) or use the provided Dockerfile (recommended for ASIC flow).
+  </div>
+
+  <h2 id="overview">Tool Overview</h2>
+
+  <table>
+    <tr><th>Tool</th><th>Version</th><th>Used In</th><th>Purpose</th></tr>
+    <tr><td><code>sv2v</code></td><td>0.0.12+</td><td>Stream 2</td><td>SystemVerilog → Verilog</td></tr>
+    <tr><td>Verilator</td><td>5.x</td><td>Stream 4</td><td>Fast RTL simulation</td></tr>
+    <tr><td>Icarus Verilog</td><td>12.x</td><td>Stream 4, 8</td><td>Cross-validation, GLS</td></tr>
+    <tr><td>GTKWave</td><td>3.3+</td><td>Stream 4, 8</td><td>Waveform viewer</td></tr>
+    <tr><td>RISC-V GCC</td><td>13.x</td><td>All</td><td>Cross-compiler toolchain</td></tr>
+    <tr><td>Yosys</td><td>0.40+</td><td>Stream 6</td><td>RTL synthesis</td></tr>
+    <tr><td>OpenROAD</td><td>2.0+</td><td>Stream 7</td><td>Place &amp; route</td></tr>
+    <tr><td>OpenLane 2</td><td>2.1+</td><td>Stream 6–7</td><td>Flow orchestration</td></tr>
+    <tr><td>Magic</td><td>8.3+</td><td>Stream 7</td><td>DRC / layout viewer</td></tr>
+    <tr><td>KLayout</td><td>0.29+</td><td>Stream 7</td><td>GDSII viewer</td></tr>
+    <tr><td>Netgen</td><td>1.5+</td><td>Stream 7</td><td>LVS verification</td></tr>
+    <tr><td>GF180MCU PDK</td><td>latest</td><td>Stream 6–9</td><td>Process design kit</td></tr>
+    <tr><td>DFFRAM</td><td>latest</td><td>Stream 3</td><td>SRAM compiler</td></tr>
+    <tr><td>Vivado WebPACK</td><td>2023.x</td><td>Stream 5</td><td>FPGA synthesis (Arty A7)</td></tr>
+    <tr><td>FuseSoC</td><td>2.x</td><td>Stream 1, 4, 5</td><td>IP/build management</td></tr>
+  </table>
+
+  <h2 id="native">Native Installation (Ubuntu 22.04 / 24.04)</h2>
+
+  <h3 id="system-deps">System Dependencies</h3>
+<pre>sudo apt-get update &amp;&amp; sudo apt-get install -y \
+  build-essential git python3 python3-pip python3-venv \
+  autoconf automake libtool flex bison \
+  libreadline-dev libffi-dev libssl-dev \
+  tcl-dev tk-dev libcairo2-dev \
+  cmake ninja-build pkg-config \
+  wget curl jq</pre>
+
+  <h3 id="sv2v">sv2v</h3>
+<pre># Pre-built binary (fastest)
+wget https://github.com/zachjs/sv2v/releases/latest/download/sv2v-Linux.tar.gz
+tar xzf sv2v-Linux.tar.gz
+sudo cp sv2v-Linux/sv2v /usr/local/bin/
+sv2v --version</pre>
+
+  <details>
+    <summary>Build from source (Haskell Stack)</summary>
+    <p></p>
+<pre>curl -sSL https://get.haskellstack.org/ | sh
+git clone https://github.com/zachjs/sv2v.git
+cd sv2v &amp;&amp; make
+sudo cp bin/sv2v /usr/local/bin/</pre>
+  </details>
+
+  <h3 id="verilator">Verilator</h3>
+<pre>sudo apt-get install -y verilator
+# Or build from source for latest:
+git clone https://github.com/verilator/verilator.git
+cd verilator &amp;&amp; git checkout v5.024
+autoconf &amp;&amp; ./configure &amp;&amp; make -j$(nproc)
+sudo make install
+verilator --version</pre>
+
+  <h3 id="icarus">Icarus Verilog</h3>
+<pre>sudo apt-get install -y iverilog
+iverilog -V</pre>
+
+  <h3 id="gtkwave">GTKWave</h3>
+<pre>sudo apt-get install -y gtkwave</pre>
+
+  <h3 id="riscv-gcc">RISC-V GCC Toolchain</h3>
+<pre># Pre-built (recommended)
+wget https://github.com/lowRISC/lowrisc-toolchains/releases/latest/download/lowrisc-toolchain-rv32imcb-latest.tar.xz
+sudo mkdir -p /opt/riscv
+sudo tar xf lowrisc-toolchain-rv32imcb-latest.tar.xz -C /opt/riscv --strip-components=1
+export PATH=/opt/riscv/bin:$PATH
+riscv32-unknown-elf-gcc --version</pre>
+
+  <h3 id="openlane">OpenLane 2 + Yosys + OpenROAD</h3>
+  <div class="callout info">
+    <div class="callout-title">Bundled Installation</div>
+    OpenLane 2 includes Yosys, OpenROAD, Magic, Netgen, and KLayout. This is the recommended approach.
+  </div>
+
+<pre># Install OpenLane 2 via pip
+pip3 install openlane
+
+# Install Nix (OpenLane 2 dependency manager)
+curl -L https://nixos.org/nix/install | sh
+. ~/.nix-profile/etc/profile.d/nix.sh
+
+# Enter the OpenLane 2 environment (installs all tools)
+openlane --dockerized  # or use nix-shell</pre>
+
+  <h3 id="pdk">GF180MCU PDK</h3>
+<pre># Set PDK root
+export PDK_ROOT=$HOME/pdk
+mkdir -p $PDK_ROOT
+
+# Install via volare (OpenLane's PDK manager)
+pip3 install volare
+volare enable --pdk gf180mcuD
+
+# Verify
+ls $PDK_ROOT/gf180mcuD/</pre>
+
+  <h3 id="dffram">DFFRAM</h3>
+<pre>git clone https://github.com/AUCOHL/DFFRAM.git
+cd DFFRAM
+pip3 install -r requirements.txt
+# Verify: generate a test 1KB SRAM
+python3 dffram.py -s 1024 -w 32 -p gf180mcuD
+# Production: generate 8 KB SRAM
+# python3 dffram.py --size 8192 --width 32 --pdk gf180mcuD</pre>
+
+  <h3 id="fusesoc">FuseSoC</h3>
+<pre>pip3 install fusesoc
+fusesoc --version</pre>
+
+  <h2 id="docker">Dockerfile</h2>
+  <div class="callout success">
+    <div class="callout-title">Recommended for ASIC Flow</div>
+    The Docker image includes everything except Vivado (FPGA flow requires native install due to licensing).
+  </div>
+
+<pre>FROM ubuntu:22.04
+
+ENV DEBIAN_FRONTEND=noninteractive
+ENV PDK_ROOT=/opt/pdk
+ENV PATH="/opt/riscv/bin:/opt/sv2v:${PATH}"
+
+# System dependencies
+RUN apt-get update &amp;&amp; apt-get install -y \
+    build-essential git python3 python3-pip python3-venv \
+    autoconf automake libtool flex bison \
+    libreadline-dev libffi-dev libssl-dev \
+    tcl-dev tk-dev libcairo2-dev \
+    cmake ninja-build pkg-config \
+    wget curl jq iverilog gtkwave verilator \
+    &amp;&amp; rm -rf /var/lib/apt/lists/*
+
+# sv2v
+RUN wget -q https://github.com/zachjs/sv2v/releases/latest/download/sv2v-Linux.tar.gz \
+    &amp;&amp; tar xzf sv2v-Linux.tar.gz \
+    &amp;&amp; mv sv2v-Linux/sv2v /usr/local/bin/ \
+    &amp;&amp; rm -rf sv2v-Linux*
+
+# RISC-V GCC
+RUN wget -q https://github.com/lowRISC/lowrisc-toolchains/releases/latest/download/lowrisc-toolchain-rv32imcb-latest.tar.xz \
+    &amp;&amp; mkdir -p /opt/riscv \
+    &amp;&amp; tar xf lowrisc-toolchain-rv32imcb-latest.tar.xz -C /opt/riscv --strip-components=1 \
+    &amp;&amp; rm lowrisc-toolchain-rv32imcb-latest.tar.xz
+
+# OpenLane 2 (includes Yosys, OpenROAD, Magic, Netgen, KLayout)
+RUN pip3 install openlane fusesoc
+
+# GF180MCU PDK
+RUN pip3 install volare \
+    &amp;&amp; mkdir -p $PDK_ROOT \
+    &amp;&amp; volare enable --pdk gf180mcuD
+
+# DFFRAM
+RUN git clone https://github.com/AUCOHL/DFFRAM.git /opt/DFFRAM \
+    &amp;&amp; pip3 install -r /opt/DFFRAM/requirements.txt
+
+# ibex-demo-system
+RUN git clone https://github.com/lowRISC/ibex-demo-system.git /opt/ibex-demo-system \
+    &amp;&amp; cd /opt/ibex-demo-system \
+    &amp;&amp; git submodule update --init --recursive \
+    &amp;&amp; pip3 install -r python-requirements.txt
+
+WORKDIR /workspace
+CMD ["/bin/bash"]</pre>
+
+  <p><strong>Build and run:</strong></p>
+<pre>docker build -t ibex-soc-env .
+docker run -it --rm -v $(pwd):/workspace ibex-soc-env</pre>
+
+  <h2 id="verify">Verify Installation</h2>
+<pre># Run this script to check all tools
+for cmd in sv2v verilator iverilog gtkwave \
+           riscv32-unknown-elf-gcc yosys openroad \
+           magic klayout netgen fusesoc; do
+  if command -v $cmd &amp;&gt;/dev/null; then
+    echo "[OK]   $cmd: $(command -v $cmd)"
+  else
+    echo "[MISS] $cmd: not found"
+  fi
+done
+
+# Check PDK
+if [ -d "$PDK_ROOT/gf180mcuD" ]; then
+  echo "[OK]   GF180MCU PDK: $PDK_ROOT/gf180mcuD"
+else
+  echo "[MISS] GF180MCU PDK not found at $PDK_ROOT/gf180mcuD"
+fi</pre>
+
+  <h2 id="env-vars">Environment Variables</h2>
+  <p>Add to your <code>~/.bashrc</code> or <code>~/.zshrc</code>:</p>
+<pre>export PDK_ROOT=$HOME/pdk
+export PDK=gf180mcuD
+export PATH=/opt/riscv/bin:$PATH
+export OPENLANE_ROOT=$HOME/OpenLane</pre>
+
+  <div class="nav-buttons">
+    <a href="00_quick_start.html" class="nav-btn">&larr; Quick Start</a>
+    <a href="01_configuration.html" class="nav-btn">Next: SoC Configuration &rarr;</a>
+  </div>
+</main>
+
+<aside class="toc">
+  <div class="toc-title">On This Page</div>
+  <ul>
+    <li><a href="#overview">Tool Overview</a></li>
+    <li><a href="#native">Native Installation</a>
+      <ul>
+        <li><a href="#sv2v">sv2v</a></li>
+        <li><a href="#verilator">Verilator</a></li>
+        <li><a href="#icarus">Icarus Verilog</a></li>
+        <li><a href="#riscv-gcc">RISC-V GCC</a></li>
+        <li><a href="#openlane">OpenLane 2</a></li>
+        <li><a href="#pdk">GF180MCU PDK</a></li>
+        <li><a href="#dffram">DFFRAM</a></li>
+      </ul>
+    </li>
+    <li><a href="#docker">Dockerfile</a></li>
+    <li><a href="#verify">Verify Installation</a></li>
+    <li><a href="#env-vars">Environment Variables</a></li>
+  </ul>
+</aside>
+
+<footer class="footer">
+  Minimal Ibex SoC Documentation &mdash; Educational Reference &mdash; Not for Production Use
+</footer>
+
+</body>
+</html>

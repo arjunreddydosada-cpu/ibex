@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Stream 7: Place &amp; Route — Minimal Ibex SoC</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="prod-banner">
+  NOT FOR PRODUCTION — This is an educational reference design with no security hardening. See <a href="appendix_security.html" style="color:#fff;text-decoration:underline;">Security Implications</a>.
+</div>
+
+<button class="mobile-menu-btn" onclick="document.querySelector('.sidebar').classList.toggle('open')">&#9776;</button>
+
+<aside class="sidebar">
+  <div class="logo">Ibex → Silicon</div>
+  <nav><ul>
+    <li><a href="index.html">Overview</a></li>
+    <li class="section-label">Getting Started</li>
+    <li><a href="00_quick_start.html">Quick Start</a></li>
+    <li><a href="00_environment.html">Environment Setup</a></li>
+    <li class="section-label">Build Streams</li>
+    <li><a href="01_configuration.html">1. SoC Configuration</a></li>
+    <li><a href="02_sv_conversion.html">2. SV → Verilog</a></li>
+    <li><a href="03_memory_subsystem.html">3. Memory Subsystem</a></li>
+    <li><a href="04_simulation.html">4. Simulation</a></li>
+    <li><a href="05_fpga_validation.html">5. FPGA Validation</a></li>
+    <li><a href="06_synthesis.html">6. Synthesis</a></li>
+    <li><a href="07_pnr.html" class="active">7. Place &amp; Route</a></li>
+    <li><a href="08_gls.html">8. Gate-Level Sim</a></li>
+    <li><a href="09_tapeout.html">9. Tapeout</a></li>
+    <li class="section-label">Appendices</li>
+    <li><a href="appendix_ip_map.html">A. IP Map</a></li>
+    <li><a href="appendix_alternatives.html">B. Alternatives</a></li>
+    <li><a href="appendix_security.html">C. Security</a></li>
+  </ul></nav>
+</aside>
+
+<main class="content">
+  <h1>Stream 7: Place &amp; Route</h1>
+  <p class="subtitle">OpenROAD physical design flow for GF180MCU, producing GDSII</p>
+
+  <h2 id="overview">Overview</h2>
+
+  <p>Place &amp; Route (P&amp;R) takes the synthesized gate-level netlist from
+     <a href="06_synthesis.html">Stream 6</a> and produces a GDSII layout file.
+     OpenROAD handles floorplanning, placement, clock tree synthesis (CTS), and routing.</p>
+
+  <table>
+    <tr><th>Step</th><th>Tool</th><th>Output</th></tr>
+    <tr><td>Floorplanning</td><td>OpenROAD</td><td>Die area, macro placement, power grid</td></tr>
+    <tr><td>Placement</td><td>OpenROAD (RePlAce/DREAMPlace)</td><td>Cell locations</td></tr>
+    <tr><td>CTS</td><td>OpenROAD (TritonCTS)</td><td>Clock tree buffers</td></tr>
+    <tr><td>Routing</td><td>OpenROAD (TritonRoute)</td><td>Metal interconnect</td></tr>
+    <tr><td>GDSII</td><td>Magic / KLayout</td><td>Final layout</td></tr>
+    <tr><td>Signoff</td><td>Magic (DRC), Netgen (LVS), OpenSTA (STA)</td><td>Clean design</td></tr>
+  </table>
+
+  <h2 id="floorplan">Floorplanning</h2>
+
+  <h3 id="die-area">Die Area</h3>
+
+  <p>The Caravel user area is approximately <strong>10.27 mm² (2920 &micro;m &times; 3520 &micro;m)</strong>.
+     Our design budget:</p>
+
+  <table>
+    <tr><th>Component</th><th>Est. Area</th><th>% of User Area</th></tr>
+    <tr><td>DFFRAM 8 KB macro</td><td>~1.8 mm²</td><td>~18%</td></tr>
+    <tr><td>Logic (~44 kGE)</td><td>~4.0 mm²</td><td>~39%</td></tr>
+    <tr><td>Power grid + routing</td><td>~1.5 mm²</td><td>~15%</td></tr>
+    <tr><td>I/O + pad ring</td><td>~0.5 mm²</td><td>~5%</td></tr>
+    <tr><td><strong>Total</strong></td><td><strong>~7.8 mm²</strong></td><td><strong>~76%</strong></td></tr>
+  </table>
+
+  <div class="callout success">
+    <div class="callout-title">Comfortable Fit</div>
+    At ~76% utilization of the Caravel user area (~29% margin), there is good headroom for
+    routing congestion and optimization. The 8 KB DFFRAM saves ~1.7 mm² compared to 16 KB,
+    more than offsetting the ~8.5 kGE of added peripheral logic (I2C, SPI Host, SRAM Controller).
+  </div>
+
+  <h3 id="macro-placement">Macro Placement Configuration</h3>
+
+  <p>Create <code>macro_placement.cfg</code>:</p>
+
+<pre># macro_placement.cfg
+# Format: instance_name  x_um  y_um  orientation
+u_sram    100    100    N</pre>
+
+  <p>The DFFRAM macro is placed in the lower-left corner. Logic cells fill the remaining area.</p>
+
+  <h3 id="pin-order">Pin Configuration</h3>
+
+  <p>Create <code>pin_order.cfg</code> for Caravel interface:</p>
+
+<pre># pin_order.cfg — Caravel user area pin placement
+
+#N  (top edge)
+wb_clk_i
+wb_rst_i
+wbs_stb_i
+wbs_cyc_i
+wbs_we_i
+wbs_sel_i\[0\]
+wbs_sel_i\[1\]
+wbs_sel_i\[2\]
+wbs_sel_i\[3\]
+wbs_dat_i\[0:31\]
+wbs_adr_i\[0:31\]
+wbs_ack_o
+wbs_dat_o\[0:31\]
+
+#E  (right edge)
+io_in\[0:37\]
+io_out\[0:37\]
+io_oeb\[0:37\]
+
+#S  (bottom edge)
+la_data_in\[0:31\]
+la_data_out\[0:31\]
+la_oenb\[0:31\]
+
+#W  (left edge)
+user_clock2
+user_irq\[0\]
+user_irq\[1\]
+user_irq\[2\]
+vccd1
+vssd1</pre>
+
+  <h2 id="run-pnr">Running P&amp;R</h2>
+
+<pre># Full OpenLane 2 flow (synthesis through GDSII)
+openlane config.json
+
+# Or step-by-step:
+openlane config.json --from Floorplan --to Floorplan
+openlane config.json --from Placement --to Placement
+openlane config.json --from CTS --to CTS
+openlane config.json --from Routing --to Routing
+openlane config.json --from Signoff --to Signoff</pre>
+
+  <h2 id="power">Power Grid</h2>
+
+<pre># Power grid configuration (in config.json)
+"FP_PDN_VPITCH": 100,
+"FP_PDN_HPITCH": 100,
+"FP_PDN_VWIDTH": 3.1,
+"FP_PDN_HWIDTH": 3.1,
+"FP_PDN_CORE_RING": true,
+"FP_PDN_CORE_RING_VWIDTH": 3.1,
+"FP_PDN_CORE_RING_HWIDTH": 3.1,
+"FP_PDN_CORE_RING_VOFFSET": 14,
+"FP_PDN_CORE_RING_HOFFSET": 14</pre>
+
+  <div class="callout info">
+    <div class="callout-title">Caravel Power Pins</div>
+    The user area connects to Caravel's <code>vccd1</code> (1.8V digital power) and
+    <code>vssd1</code> (digital ground). These are separate from the management SoC's power domain.
+  </div>
+
+  <h2 id="cts">Clock Tree Synthesis</h2>
+
+<pre># CTS configuration
+"CTS_CLK_MAX_WIRE_LENGTH": 400,
+"CTS_SINK_CLUSTERING_SIZE": 25,
+"CTS_SINK_CLUSTERING_MAX_DIAMETER": 50
+
+# Expected results:
+# - Clock skew: &lt; 500 ps
+# - Clock insertion delay: ~2-3 ns
+# - Buffer count: ~50-100 (for 20 MHz, minimal buffering needed)</pre>
+
+  <h2 id="signoff">Signoff Checks</h2>
+
+  <h3 id="drc">DRC (Magic)</h3>
+
+<pre># Run DRC with Magic
+magic -dnull -noconsole -rcfile $PDK_ROOT/$PDK/libs.tech/magic/gf180mcuD.magicrc &lt;&lt;EOF
+gds read runs/RUN_latest/final/gds/ibex_demo_system.gds
+load ibex_demo_system
+drc check
+drc catchup
+drc count
+quit
+EOF
+
+# Target: 0 DRC violations</pre>
+
+  <h3 id="lvs">LVS (Netgen)</h3>
+
+<pre># Run LVS comparing layout-extracted netlist to synthesized netlist
+netgen -batch lvs \
+  "runs/RUN_latest/final/spice/ibex_demo_system.spice ibex_demo_system" \
+  "runs/RUN_latest/final/nl/ibex_demo_system.v ibex_demo_system" \
+  $PDK_ROOT/$PDK/libs.tech/netgen/gf180mcuD_setup.tcl \
+  lvs_report.txt
+
+# Target: "Circuits match uniquely."</pre>
+
+  <h3 id="sta">Static Timing Analysis</h3>
+
+<pre># OpenSTA signoff timing
+sta &lt;&lt;EOF
+read_liberty $PDK_ROOT/$PDK/libs.ref/gf180mcu_fd_sc_mcu7t5v0/lib/gf180mcu_fd_sc_mcu7t5v0__tt_025C_3v30.lib
+read_verilog runs/RUN_latest/final/nl/ibex_demo_system.v
+link_design ibex_demo_system
+read_sdc runs/RUN_latest/final/sdc/ibex_demo_system.sdc
+read_spef runs/RUN_latest/final/spef/ibex_demo_system.spef
+
+report_checks -path_delay max -fields {slew trans cap input_pins}
+report_tns
+report_wns
+exit
+EOF
+
+# Target:
+# - WNS (Worst Negative Slack) &gt;= 0
+# - TNS (Total Negative Slack) = 0
+# - Setup slack &gt; 5 ns at 20 MHz</pre>
+
+  <h2 id="gdsii">GDSII Viewing</h2>
+
+<pre># KLayout (recommended viewer)
+klayout runs/RUN_latest/final/gds/ibex_demo_system.gds
+
+# Magic (for DRC interaction)
+magic -d XR runs/RUN_latest/final/gds/ibex_demo_system.gds</pre>
+
+  <h2 id="iteration">DRC/LVS Iteration</h2>
+
+  <div class="callout warning">
+    <div class="callout-title">Expect Iterations</div>
+    The first OpenLane run will likely produce DRC violations. Common issues and fixes:
+  </div>
+
+  <table>
+    <tr><th>Issue</th><th>Cause</th><th>Fix</th></tr>
+    <tr><td>Metal spacing violations</td><td>Routing congestion</td><td>Reduce <code>PL_TARGET_DENSITY_PCT</code></td></tr>
+    <tr><td>Via enclosure errors</td><td>Dense routing at macro edges</td><td>Add halo around DFFRAM macro</td></tr>
+    <tr><td>Power grid shorts</td><td>PDN stripes over macro</td><td>Adjust <code>FP_PDN_VPITCH</code>/<code>HPITCH</code></td></tr>
+    <tr><td>Antenna violations</td><td>Long wires during fabrication</td><td>Enable antenna diode insertion</td></tr>
+    <tr><td>LVS mismatch</td><td>Floating pins or missing connections</td><td>Check pin order config</td></tr>
+  </table>
+
+  <h2 id="output">P&amp;R Outputs</h2>
+
+  <div class="file-tree">
+runs/RUN_latest/final/<br>
+├── gds/ibex_demo_system.gds &nbsp;&nbsp;# GDSII layout (submit for tapeout)<br>
+├── nl/ibex_demo_system.v &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;# Post-route netlist<br>
+├── sdc/ibex_demo_system.sdc &nbsp;&nbsp;# Timing constraints<br>
+├── spef/ibex_demo_system.spef  # Parasitic extraction<br>
+├── spice/ibex_demo_system.spice # SPICE netlist (for LVS)<br>
+├── def/ibex_demo_system.def &nbsp;&nbsp;# Layout in DEF format<br>
+└── lef/ibex_demo_system.lef &nbsp;&nbsp;# Abstract for integration
+  </div>
+
+  <div class="nav-buttons">
+    <a href="06_synthesis.html" class="nav-btn">&larr; Synthesis</a>
+    <a href="08_gls.html" class="nav-btn">Next: Gate-Level Sim &rarr;</a>
+  </div>
+</main>
+
+<aside class="toc">
+  <div class="toc-title">On This Page</div>
+  <ul>
+    <li><a href="#overview">Overview</a></li>
+    <li><a href="#floorplan">Floorplanning</a>
+      <ul>
+        <li><a href="#die-area">Die Area</a></li>
+        <li><a href="#macro-placement">Macro Placement</a></li>
+        <li><a href="#pin-order">Pin Config</a></li>
+      </ul>
+    </li>
+    <li><a href="#run-pnr">Running P&amp;R</a></li>
+    <li><a href="#power">Power Grid</a></li>
+    <li><a href="#cts">Clock Tree Synthesis</a></li>
+    <li><a href="#signoff">Signoff Checks</a>
+      <ul>
+        <li><a href="#drc">DRC</a></li>
+        <li><a href="#lvs">LVS</a></li>
+        <li><a href="#sta">STA</a></li>
+      </ul>
+    </li>
+    <li><a href="#gdsii">GDSII Viewing</a></li>
+    <li><a href="#iteration">DRC/LVS Iteration</a></li>
+  </ul>
+</aside>
+
+<footer class="footer">
+  Minimal Ibex SoC Documentation &mdash; Educational Reference &mdash; Not for Production Use
+</footer>
+
+</body>
+</html>

@@ -1,0 +1,3 @@
+Add general test that includes the all sequences and do general coverage driven verification
+Add uvm command line parser to define the type of the simulation either coverage driven or simulation based
+Add python script to run the simulation

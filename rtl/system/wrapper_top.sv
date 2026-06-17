@@ -395,6 +395,17 @@ module wrapper_top #(
       spictrl_rvalid <= spictrl_req;
     end
   end
+  
+  always_ff @(posedge clk_i) begin
+    if (wb_cyc && wb_stb) begin
+        $display(
+          "WB addr=%08x we=%b data=%08x",
+          wb_adr,
+          wb_we,
+          wb_m_dat
+        );
+    end
+end
 
   assign xip_rdata     = '0;
   assign spictrl_rdata = '0;

@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Appendix B: Alternatives — Minimal Ibex SoC</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="prod-banner">
+  NOT FOR PRODUCTION — This is an educational reference design with no security hardening. See <a href="appendix_security.html" style="color:#fff;text-decoration:underline;">Security Implications</a>.
+</div>
+
+<button class="mobile-menu-btn" onclick="document.querySelector('.sidebar').classList.toggle('open')">&#9776;</button>
+
+<aside class="sidebar">
+  <div class="logo">Ibex → Silicon</div>
+  <nav><ul>
+    <li><a href="index.html">Overview</a></li>
+    <li class="section-label">Getting Started</li>
+    <li><a href="00_quick_start.html">Quick Start</a></li>
+    <li><a href="00_environment.html">Environment Setup</a></li>
+    <li class="section-label">Build Streams</li>
+    <li><a href="01_configuration.html">1. SoC Configuration</a></li>
+    <li><a href="02_sv_conversion.html">2. SV → Verilog</a></li>
+    <li><a href="03_memory_subsystem.html">3. Memory Subsystem</a></li>
+    <li><a href="04_simulation.html">4. Simulation</a></li>
+    <li><a href="05_fpga_validation.html">5. FPGA Validation</a></li>
+    <li><a href="06_synthesis.html">6. Synthesis</a></li>
+    <li><a href="07_pnr.html">7. Place &amp; Route</a></li>
+    <li><a href="08_gls.html">8. Gate-Level Sim</a></li>
+    <li><a href="09_tapeout.html">9. Tapeout</a></li>
+    <li class="section-label">Appendices</li>
+    <li><a href="appendix_ip_map.html">A. IP Map</a></li>
+    <li><a href="appendix_alternatives.html" class="active">B. Alternatives</a></li>
+    <li><a href="appendix_security.html">C. Security</a></li>
+  </ul></nav>
+</aside>
+
+<main class="content">
+  <h1>Appendix B: Alternative Choices</h1>
+  <p class="subtitle">Non-golden-path options for each major decision point</p>
+
+  <div class="callout info">
+    <div class="callout-title">Golden Path</div>
+    This guide's primary path is: <strong>ibex-demo-system → sv2v → Verilator → Vivado (FPGA) →
+    Yosys/OpenROAD (ASIC) → GF180MCU → Caravel</strong>. This appendix documents alternatives
+    that were evaluated and their trade-offs.
+  </div>
+
+  <h2 id="soc-platform">SoC Platform</h2>
+
+  <table>
+    <tr><th>Option</th><th>Pros</th><th>Cons</th><th>Verdict</th></tr>
+    <tr>
+      <td><strong>ibex-demo-system</strong></td>
+      <td>Minimal, clean, FuseSoC, Arty A7 target</td>
+      <td>Less peripheral variety</td>
+      <td><span class="badge badge-golden">Golden Path</span></td>
+    </tr>
+    <tr>
+      <td>OpenTitan topgen</td>
+      <td>Full-featured SoC generator</td>
+      <td>Deeply coupled to Earl Grey; security IP dependencies cascade; months to strip</td>
+      <td>Not recommended</td>
+    </tr>
+    <tr>
+      <td>Azadi SoC</td>
+      <td>Proven on OpenMPW-1; Ibex-based</td>
+      <td>Abandoned/unmaintained; SkyWater-specific; TL-UL bus</td>
+      <td>Historical reference only</td>
+    </tr>
+    <tr>
+      <td>Build from scratch</td>
+      <td>Maximum control</td>
+      <td>Months of integration work; reinventing what ibex-demo-system provides</td>
+      <td>Not recommended for first project</td>
+    </tr>
+  </table>
+
+  <h2 id="cpu-core">CPU Core</h2>
+
+  <table>
+    <tr><th>Core</th><th>ISA</th><th>Gates</th><th>Open EDA Track Record</th><th>Notes</th></tr>
+    <tr>
+      <td><strong>Ibex</strong></td>
+      <td>RV32IMC</td>
+      <td class="gate-count">~25,000</td>
+      <td>Azadi on OpenMPW-1</td>
+      <td><span class="badge badge-golden">Golden Path</span> — this guide's focus</td>
+    </tr>
+    <tr>
+      <td>PicoRV32</td>
+      <td>RV32IMC</td>
+      <td class="gate-count">~5,000</td>
+      <td>Multiple successful tapeouts</td>
+      <td>Simple; Verilog-native; no debug module</td>
+    </tr>
+    <tr>
+      <td>VexRiscv</td>
+      <td>RV32IMAC+</td>
+      <td class="gate-count">~10,000–30,000</td>
+      <td>chipIgnite tapeouts</td>
+      <td>SpinalHDL (Scala → Verilog); highly configurable</td>
+    </tr>
+    <tr>
+      <td>NEORV32</td>
+      <td>RV32IMAC+</td>
+      <td class="gate-count">~15,000–25,000</td>
+      <td>FPGA only (no ASIC tapeout yet)</td>
+      <td>VHDL; excellent FPGA support; no ASIC flow documented</td>
+    </tr>
+    <tr>
+      <td>SERV</td>
+      <td>RV32I</td>
+      <td class="gate-count">~200</td>
+      <td>Multiple tapeouts</td>
+      <td>Bit-serial; extremely small but very slow</td>
+    </tr>
+  </table>
+
+  <div class="callout info">
+    <div class="callout-title">Why Ibex Over Others?</div>
+    Ibex was chosen because: (1) silicon-proven on OpenMPW, (2) SystemVerilog with good sv2v
+    compatibility, (3) built-in RISC-V debug module, (4) designed for embedded SoCs, and
+    (5) part of the well-maintained lowRISC/OpenTitan ecosystem.
+    For FPGA-only projects, NEORV32 would be faster to get running.
+  </div>
+
+  <h2 id="pdk">Process Design Kit (PDK)</h2>
+
+  <table>
+    <tr><th>PDK</th><th>Node</th><th>Pros</th><th>Cons</th><th>Verdict</th></tr>
+    <tr>
+      <td><strong>GF180MCU</strong></td>
+      <td>180 nm</td>
+      <td>Better cell library maturity; DFFRAM gf180mcuD variant; active shuttle program</td>
+      <td>Larger feature size; lower density</td>
+      <td><span class="badge badge-golden">Golden Path</span></td>
+    </tr>
+    <tr>
+      <td>SkyWater 130nm (sky130)</td>
+      <td>130 nm</td>
+      <td>First open PDK; large community; more shuttle history</td>
+      <td>Known cell library issues; DFFRAM less mature; some DRC rule bugs</td>
+      <td>Viable alternative</td>
+    </tr>
+    <tr>
+      <td>IHP SG13G2</td>
+      <td>130 nm SiGe BiCMOS</td>
+      <td>RF/analog capabilities</td>
+      <td>Newer; less community tooling; no DFFRAM variant yet</td>
+      <td>For analog/RF projects</td>
+    </tr>
+  </table>
+
+  <h2 id="memory">Memory Compiler</h2>
+
+  <table>
+    <tr><th>Tool</th><th>Type</th><th>Pros</th><th>Cons</th><th>Verdict</th></tr>
+    <tr>
+      <td><strong>DFFRAM</strong></td>
+      <td>Standard-cell flip-flop SRAM</td>
+      <td>No custom cells; gf180mcuD variant; well-tested; straightforward integration</td>
+      <td>Larger area per byte than true SRAM</td>
+      <td><span class="badge badge-golden">Golden Path</span></td>
+    </tr>
+    <tr>
+      <td>OpenRAM</td>
+      <td>6T SRAM compiler</td>
+      <td>Denser; true SRAM</td>
+      <td>Requires SRAM-specific process rules; GF180MCU support less mature; complex DRC</td>
+      <td>Use if area is critical</td>
+    </tr>
+    <tr>
+      <td>Synthesized array</td>
+      <td>Register file</td>
+      <td>No external tools</td>
+      <td>Very large area; impractical above 1–2 KB</td>
+      <td>Boot ROM only</td>
+    </tr>
+  </table>
+
+  <h2 id="fpga-flow">FPGA Toolchain</h2>
+
+  <table>
+    <tr><th>Flow</th><th>Target</th><th>Pros</th><th>Cons</th><th>Verdict</th></tr>
+    <tr>
+      <td><strong>Vivado WebPACK</strong></td>
+      <td>Xilinx 7-series (Arty A7)</td>
+      <td>Official ibex-demo-system target; reliable; free license</td>
+      <td>Proprietary; Linux/Windows only</td>
+      <td><span class="badge badge-golden">Golden Path</span></td>
+    </tr>
+    <tr>
+      <td>Yosys + nextpnr-ecp5</td>
+      <td>Lattice ECP5</td>
+      <td>Fully open-source; fast</td>
+      <td>Need to port constraints; fewer BRAM</td>
+      <td>Good alternative for open purists</td>
+    </tr>
+    <tr>
+      <td>Yosys + Apicula</td>
+      <td>Gowin</td>
+      <td>Open-source; very cheap boards</td>
+      <td>Incomplete device support; fewer resources</td>
+      <td>Experimental</td>
+    </tr>
+    <tr>
+      <td>Yosys + nextpnr-ice40</td>
+      <td>Lattice iCE40</td>
+      <td>Fully open; stable</td>
+      <td>Too small (5K LUTs max); insufficient for Ibex</td>
+      <td>Not feasible</td>
+    </tr>
+  </table>
+
+  <h2 id="bus">Bus Protocol</h2>
+
+  <table>
+    <tr><th>Bus</th><th>Pros</th><th>Cons</th><th>Verdict</th></tr>
+    <tr>
+      <td><strong>Wishbone</strong></td>
+      <td>Caravel-native; simple; large IP ecosystem; one bridge (OBI→WB)</td>
+      <td>Less featured than AXI/TL-UL</td>
+      <td><span class="badge badge-golden">Golden Path</span></td>
+    </tr>
+    <tr>
+      <td>TL-UL</td>
+      <td>OpenTitan's native bus; feature-rich</td>
+      <td>No IP ecosystem outside OpenTitan; needs TL-UL→WB bridge for Caravel; two translations</td>
+      <td>Only if using OpenTitan IPs</td>
+    </tr>
+    <tr>
+      <td>AXI4-Lite</td>
+      <td>Industry standard; broad IP support</td>
+      <td>More complex; overkill for this design; still needs WB bridge for Caravel</td>
+      <td>For larger designs</td>
+    </tr>
+  </table>
+
+  <h2 id="asic-flow">ASIC Flow Orchestration</h2>
+
+  <table>
+    <tr><th>Flow</th><th>Pros</th><th>Cons</th><th>Verdict</th></tr>
+    <tr>
+      <td><strong>OpenLane 2</strong></td>
+      <td>Latest version; better config; Nix-based reproducibility; active development</td>
+      <td>Newer; some docs still catching up</td>
+      <td><span class="badge badge-golden">Golden Path</span></td>
+    </tr>
+    <tr>
+      <td>OpenLane 1</td>
+      <td>Battle-tested; most tapeout history; extensive docs</td>
+      <td>TCL-based config; less reproducible; maintenance mode</td>
+      <td>Still works; legacy</td>
+    </tr>
+    <tr>
+      <td>Standalone Yosys + OpenROAD</td>
+      <td>Maximum control; no framework overhead</td>
+      <td>Must write your own scripts; no precheck integration</td>
+      <td>For experts only</td>
+    </tr>
+    <tr>
+      <td>Silicon Compiler</td>
+      <td>Python-based; modern API</td>
+      <td>Less Caravel integration; smaller community</td>
+      <td>Worth watching</td>
+    </tr>
+  </table>
+
+  <h2 id="interrupts">Interrupt Controller</h2>
+
+  <table>
+    <tr><th>Option</th><th>Gates</th><th>Pros</th><th>Cons</th><th>Verdict</th></tr>
+    <tr>
+      <td><strong>Flat (direct wiring)</strong></td>
+      <td class="gate-count">~0</td>
+      <td>Zero overhead; uses Ibex fast IRQ inputs</td>
+      <td>No priority; limited to 15 sources</td>
+      <td><span class="badge badge-golden">Golden Path</span></td>
+    </tr>
+    <tr>
+      <td>rv_plic (OpenTitan)</td>
+      <td class="gate-count">~5,000</td>
+      <td>Full RISC-V PLIC spec; priority/threshold</td>
+      <td>Overkill for 7 sources; 11% of logic budget</td>
+      <td>Only if &gt;15 peripherals</td>
+    </tr>
+  </table>
+
+  <div class="nav-buttons">
+    <a href="appendix_ip_map.html" class="nav-btn">&larr; Appendix A: IP Map</a>
+    <a href="appendix_security.html" class="nav-btn">Next: Appendix C: Security &rarr;</a>
+  </div>
+</main>
+
+<aside class="toc">
+  <div class="toc-title">On This Page</div>
+  <ul>
+    <li><a href="#soc-platform">SoC Platform</a></li>
+    <li><a href="#cpu-core">CPU Core</a></li>
+    <li><a href="#pdk">PDK</a></li>
+    <li><a href="#memory">Memory Compiler</a></li>
+    <li><a href="#fpga-flow">FPGA Toolchain</a></li>
+    <li><a href="#bus">Bus Protocol</a></li>
+    <li><a href="#asic-flow">ASIC Flow</a></li>
+    <li><a href="#interrupts">Interrupt Controller</a></li>
+  </ul>
+</aside>
+
+<footer class="footer">
+  Minimal Ibex SoC Documentation &mdash; Educational Reference &mdash; Not for Production Use
+</footer>
+
+</body>
+</html>

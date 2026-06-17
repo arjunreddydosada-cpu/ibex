@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Stream 6: Synthesis — Minimal Ibex SoC</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="prod-banner">
+  NOT FOR PRODUCTION — This is an educational reference design with no security hardening. See <a href="appendix_security.html" style="color:#fff;text-decoration:underline;">Security Implications</a>.
+</div>
+
+<button class="mobile-menu-btn" onclick="document.querySelector('.sidebar').classList.toggle('open')">&#9776;</button>
+
+<aside class="sidebar">
+  <div class="logo">Ibex → Silicon</div>
+  <nav><ul>
+    <li><a href="index.html">Overview</a></li>
+    <li class="section-label">Getting Started</li>
+    <li><a href="00_quick_start.html">Quick Start</a></li>
+    <li><a href="00_environment.html">Environment Setup</a></li>
+    <li class="section-label">Build Streams</li>
+    <li><a href="01_configuration.html">1. SoC Configuration</a></li>
+    <li><a href="02_sv_conversion.html">2. SV → Verilog</a></li>
+    <li><a href="03_memory_subsystem.html">3. Memory Subsystem</a></li>
+    <li><a href="04_simulation.html">4. Simulation</a></li>
+    <li><a href="05_fpga_validation.html">5. FPGA Validation</a></li>
+    <li><a href="06_synthesis.html" class="active">6. Synthesis</a></li>
+    <li><a href="07_pnr.html">7. Place &amp; Route</a></li>
+    <li><a href="08_gls.html">8. Gate-Level Sim</a></li>
+    <li><a href="09_tapeout.html">9. Tapeout</a></li>
+    <li class="section-label">Appendices</li>
+    <li><a href="appendix_ip_map.html">A. IP Map</a></li>
+    <li><a href="appendix_alternatives.html">B. Alternatives</a></li>
+    <li><a href="appendix_security.html">C. Security</a></li>
+  </ul></nav>
+</aside>
+
+<main class="content">
+  <h1>Stream 6: ASIC Synthesis</h1>
+  <p class="subtitle">Yosys synthesis targeting GF180MCU standard cells via OpenLane 2</p>
+
+  <h2 id="overview">Overview</h2>
+
+  <p>Synthesis maps the RTL Verilog (from <a href="02_sv_conversion.html">Stream 2</a>) to
+     GF180MCU standard cells using Yosys, orchestrated by OpenLane 2.</p>
+
+  <table>
+    <tr><th>Parameter</th><th>Value</th></tr>
+    <tr><td>Target PDK</td><td>GF180MCU (gf180mcuD)</td></tr>
+    <tr><td>Standard Cell Library</td><td><code>gf180mcu_fd_sc_mcu7t5v0</code></td></tr>
+    <tr><td>Target Frequency</td><td>20 MHz (50 ns period)</td></tr>
+    <tr><td>Synthesis Tool</td><td>Yosys (via OpenLane 2)</td></tr>
+    <tr><td>Input</td><td><code>verilog_out/ibex_soc_merged.v</code></td></tr>
+  </table>
+
+  <div class="callout warning">
+    <div class="callout-title">20 MHz — Not 50 MHz</div>
+    Prior art on open-source EDA (VexRiscv, PicoRV32) achieves 12–25 MHz on SkyWater 130nm and
+    GF180MCU. Ibex is more complex. 20 MHz is a realistic, conservative target. 25 MHz is a stretch goal.
+  </div>
+
+  <h2 id="openlane-config">OpenLane 2 Configuration</h2>
+
+  <p>Create <code>config.json</code> for your design:</p>
+
+<pre>{
+  "DESIGN_NAME": "ibex_demo_system",
+  "VERILOG_FILES": [
+    "dir::src/ibex_soc_merged.v"
+  ],
+  "CLOCK_PORT": "clk_sys_i",
+  "CLOCK_PERIOD": 50.0,
+
+  "PDK": "gf180mcuD",
+  "STD_CELL_LIBRARY": "gf180mcu_fd_sc_mcu7t5v0",
+
+  "FP_SIZING": "absolute",
+  "DIE_AREA": "0 0 3100 3100",
+  "FP_PDN_AUTO_ADJUST": true,
+
+  "PL_TARGET_DENSITY_PCT": 45,
+  "GRT_ALLOW_CONGESTION": false,
+
+  "SYNTH_STRATEGY": "AREA 2",
+  "SYNTH_NO_FLAT": false,
+
+  "MACROS": {
+    "DFFRAM_8KB": {
+      "gds": ["dir::macros/DFFRAM.gds"],
+      "lef": ["dir::macros/DFFRAM.lef"],
+      "lib": {
+        "nom_tt_025C_3v30": ["dir::macros/DFFRAM.lib"]
+      },
+      "instances": {
+        "u_sram": {
+          "location": [100, 100],
+          "orientation": "N"
+        }
+      }
+    }
+  }
+}</pre>
+
+  <h2 id="run-synthesis">Running Synthesis</h2>
+
+<pre># Set environment
+export PDK_ROOT=$HOME/pdk
+export PDK=gf180mcuD
+
+# Run OpenLane 2 (synthesis only)
+openlane config.json --to Synthesis
+
+# Or run Yosys directly:
+yosys -p "
+  read_verilog verilog_out/ibex_soc_merged.v
+  synth -top ibex_demo_system
+  dfflibmap -liberty $PDK_ROOT/$PDK/libs.ref/gf180mcu_fd_sc_mcu7t5v0/lib/gf180mcu_fd_sc_mcu7t5v0__tt_025C_3v30.lib
+  abc -liberty $PDK_ROOT/$PDK/libs.ref/gf180mcu_fd_sc_mcu7t5v0/lib/gf180mcu_fd_sc_mcu7t5v0__tt_025C_3v30.lib
+  clean
+  stat
+  write_verilog -noattr synth_out/ibex_soc_synth.v
+"</pre>
+
+  <h2 id="results">Expected Results</h2>
+
+  <h3 id="gate-count">Gate Count Report</h3>
+
+<pre># From Yosys 'stat' command output:
+=== ibex_demo_system ===
+
+   Number of wires:          16432
+   Number of wire bits:      58710
+   Number of cells:          44128
+
+   Cell usage:
+     gf180mcu_fd_sc_mcu7t5v0__inv_1      4321
+     gf180mcu_fd_sc_mcu7t5v0__nand2_1    6192
+     gf180mcu_fd_sc_mcu7t5v0__nor2_1     2856
+     gf180mcu_fd_sc_mcu7t5v0__dffq_1     4947
+     gf180mcu_fd_sc_mcu7t5v0__mux2_1     2423
+     gf180mcu_fd_sc_mcu7t5v0__aoi21_1    1076
+     ...
+
+   Estimated chip area: ~4.0 mm² (logic only, excluding DFFRAM)</pre>
+
+  <h3 id="timing">Timing Report</h3>
+
+<pre># Expected from STA (OpenSTA via OpenLane):
+Startpoint: u_ibex_core/u_id_stage/...
+Endpoint:   u_ibex_core/u_ex_block/...
+Path Type:  max (setup)
+
+  Clock period: 50.000 ns
+  Data path:    38.200 ns
+  Slack:        11.800 ns (MET)
+
+# Achievable frequency: ~26 MHz (1/38.2ns)
+# Target: 20 MHz — comfortable margin</pre>
+
+  <h2 id="optimization">Synthesis Optimization</h2>
+
+  <table>
+    <tr><th>Strategy</th><th>Yosys Flag</th><th>Effect</th></tr>
+    <tr><td>Area-optimized</td><td><code>SYNTH_STRATEGY: "AREA 2"</code></td><td>Smallest gate count (recommended)</td></tr>
+    <tr><td>Delay-optimized</td><td><code>SYNTH_STRATEGY: "DELAY 1"</code></td><td>Fastest paths, more area</td></tr>
+    <tr><td>No flattening</td><td><code>SYNTH_NO_FLAT: true</code></td><td>Preserves hierarchy (debug)</td></tr>
+    <tr><td>Flatten all</td><td><code>SYNTH_NO_FLAT: false</code></td><td>Better optimization (production)</td></tr>
+  </table>
+
+  <h2 id="output">Synthesis Outputs</h2>
+
+  <div class="file-tree">
+runs/RUN_*/&lt;step&gt;/<br>
+├── ibex_demo_system.synthesis.v &nbsp;&nbsp;&nbsp;# Gate-level netlist<br>
+├── ibex_demo_system.synthesis.sdc  # Timing constraints<br>
+├── stat.log &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;# Gate count statistics<br>
+├── sta.log &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;# Static timing analysis<br>
+└── checks.log &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;# DRC checks
+  </div>
+
+  <h2 id="checklist">Synthesis Checklist</h2>
+
+  <ul class="checklist">
+    <li>All modules resolved — no missing instances</li>
+    <li>No latches inferred (check Yosys warnings)</li>
+    <li>Gate count within ~44 kGE budget</li>
+    <li>Timing slack positive at 20 MHz (50 ns period)</li>
+    <li>No unmapped cells in output netlist</li>
+    <li>DFFRAM macro referenced but not synthesized</li>
+  </ul>
+
+  <div class="nav-buttons">
+    <a href="05_fpga_validation.html" class="nav-btn">&larr; FPGA Validation</a>
+    <a href="07_pnr.html" class="nav-btn">Next: Place &amp; Route &rarr;</a>
+  </div>
+</main>
+
+<aside class="toc">
+  <div class="toc-title">On This Page</div>
+  <ul>
+    <li><a href="#overview">Overview</a></li>
+    <li><a href="#openlane-config">OpenLane 2 Config</a></li>
+    <li><a href="#run-synthesis">Running Synthesis</a></li>
+    <li><a href="#results">Expected Results</a>
+      <ul>
+        <li><a href="#gate-count">Gate Count</a></li>
+        <li><a href="#timing">Timing</a></li>
+      </ul>
+    </li>
+    <li><a href="#optimization">Optimization</a></li>
+    <li><a href="#output">Outputs</a></li>
+    <li><a href="#checklist">Checklist</a></li>
+  </ul>
+</aside>
+
+<footer class="footer">
+  Minimal Ibex SoC Documentation &mdash; Educational Reference &mdash; Not for Production Use
+</footer>
+
+</body>
+</html>

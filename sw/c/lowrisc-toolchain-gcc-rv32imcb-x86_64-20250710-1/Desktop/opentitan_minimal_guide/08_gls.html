@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Stream 8: Gate-Level Simulation — Minimal Ibex SoC</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="prod-banner">
+  NOT FOR PRODUCTION — This is an educational reference design with no security hardening. See <a href="appendix_security.html" style="color:#fff;text-decoration:underline;">Security Implications</a>.
+</div>
+
+<button class="mobile-menu-btn" onclick="document.querySelector('.sidebar').classList.toggle('open')">&#9776;</button>
+
+<aside class="sidebar">
+  <div class="logo">Ibex → Silicon</div>
+  <nav><ul>
+    <li><a href="index.html">Overview</a></li>
+    <li class="section-label">Getting Started</li>
+    <li><a href="00_quick_start.html">Quick Start</a></li>
+    <li><a href="00_environment.html">Environment Setup</a></li>
+    <li class="section-label">Build Streams</li>
+    <li><a href="01_configuration.html">1. SoC Configuration</a></li>
+    <li><a href="02_sv_conversion.html">2. SV → Verilog</a></li>
+    <li><a href="03_memory_subsystem.html">3. Memory Subsystem</a></li>
+    <li><a href="04_simulation.html">4. Simulation</a></li>
+    <li><a href="05_fpga_validation.html">5. FPGA Validation</a></li>
+    <li><a href="06_synthesis.html">6. Synthesis</a></li>
+    <li><a href="07_pnr.html">7. Place &amp; Route</a></li>
+    <li><a href="08_gls.html" class="active">8. Gate-Level Sim</a></li>
+    <li><a href="09_tapeout.html">9. Tapeout</a></li>
+    <li class="section-label">Appendices</li>
+    <li><a href="appendix_ip_map.html">A. IP Map</a></li>
+    <li><a href="appendix_alternatives.html">B. Alternatives</a></li>
+    <li><a href="appendix_security.html">C. Security</a></li>
+  </ul></nav>
+</aside>
+
+<main class="content">
+  <h1>Stream 8: Gate-Level Simulation</h1>
+  <p class="subtitle">Post-synthesis GLS with SDF timing in the Caravel wrapper</p>
+
+  <h2 id="why-gls">Why Gate-Level Simulation?</h2>
+
+  <p>GLS catches issues invisible in RTL simulation:</p>
+  <ul>
+    <li><strong>Timing violations</strong> — setup/hold failures at 20 MHz with real cell delays</li>
+    <li><strong>Reset behavior</strong> — uninitialized flops in the gate-level netlist</li>
+    <li><strong>Glitches</strong> — combinational hazards in clock/reset paths</li>
+    <li><strong>Caravel integration</strong> — management SoC boot sequence, IO mux configuration</li>
+  </ul>
+
+  <div class="callout info">
+    <div class="callout-title">Two Levels of GLS</div>
+    <strong>Post-synthesis</strong> (functional + estimated timing) and <strong>post-route</strong>
+    (with extracted parasitics via SPEF/SDF). Both should pass.
+  </div>
+
+  <h2 id="caravel-wrapper">Caravel Integration Context</h2>
+
+  <p>In the Caravel harness, the user design (Ibex SoC) does not boot autonomously. The
+     <strong>management SoC (VexRiscv)</strong> boots first and must:</p>
+
+  <ol>
+    <li>Configure IO mux registers to route UART, JTAG, GPIO, SPI, I2C, SPI Host pins to user area</li>
+    <li>Enable the user area clock (<code>wb_clk_i</code>)</li>
+    <li>Release the user area reset (<code>wb_rst_i</code> → low)</li>
+    <li>Optionally: write initial data to user area via Wishbone</li>
+  </ol>
+
+  <h3 id="mgmt-firmware">Management SoC Firmware</h3>
+
+<pre>// caravel_mgmt_firmware.c
+// Runs on Caravel's VexRiscv management SoC
+// Configures IO routing and releases Ibex from reset
+
+#include "defs.h"
+#include "stub.c"
+
+void main() {
+    // Enable GPIO for management SoC UART (optional debug)
+    reg_gpio_mode1 = 1;
+    reg_gpio_mode0 = 0;
+    reg_gpio_ien   = 1;
+    reg_gpio_oe    = 1;
+    reg_gpio_out   = 0;
+
+    // Configure IO mux — route user area signals to pads
+    // IO[0]  = UART TX (output)
+    reg_mprj_io_0 = GPIO_MODE_USER_STD_OUTPUT;
+    // IO[1]  = UART RX (input)
+    reg_mprj_io_1 = GPIO_MODE_USER_STD_INPUT_NOPULL;
+    // IO[2]  = JTAG TCK (input)
+    reg_mprj_io_2 = GPIO_MODE_USER_STD_INPUT_NOPULL;
+    // IO[3]  = JTAG TMS (input)
+    reg_mprj_io_3 = GPIO_MODE_USER_STD_INPUT_NOPULL;
+    // IO[4]  = JTAG TDI (input)
+    reg_mprj_io_4 = GPIO_MODE_USER_STD_INPUT_NOPULL;
+    // IO[5]  = JTAG TDO (output)
+    reg_mprj_io_5 = GPIO_MODE_USER_STD_OUTPUT;
+    // IO[6:13] = GPIO[0:7] (bidirectional)
+    reg_mprj_io_6  = GPIO_MODE_USER_STD_BIDIRECTIONAL;
+    reg_mprj_io_7  = GPIO_MODE_USER_STD_BIDIRECTIONAL;
+    reg_mprj_io_8  = GPIO_MODE_USER_STD_BIDIRECTIONAL;
+    reg_mprj_io_9  = GPIO_MODE_USER_STD_BIDIRECTIONAL;
+    reg_mprj_io_10 = GPIO_MODE_USER_STD_BIDIRECTIONAL;
+    reg_mprj_io_11 = GPIO_MODE_USER_STD_BIDIRECTIONAL;
+    reg_mprj_io_12 = GPIO_MODE_USER_STD_BIDIRECTIONAL;
+    reg_mprj_io_13 = GPIO_MODE_USER_STD_BIDIRECTIONAL;
+    // IO[14] = SPI SCK (output)
+    reg_mprj_io_14 = GPIO_MODE_USER_STD_OUTPUT;
+    // IO[15] = SPI CSn (output)
+    reg_mprj_io_15 = GPIO_MODE_USER_STD_OUTPUT;
+    // IO[16] = SPI MOSI (output)
+    reg_mprj_io_16 = GPIO_MODE_USER_STD_OUTPUT;
+    // IO[17] = SPI MISO (input)
+    reg_mprj_io_17 = GPIO_MODE_USER_STD_INPUT_NOPULL;
+    // IO[18] = I2C SCL (bidirectional, open-drain)
+    reg_mprj_io_18 = GPIO_MODE_USER_STD_BIDIRECTIONAL;
+    // IO[19] = I2C SDA (bidirectional, open-drain)
+    reg_mprj_io_19 = GPIO_MODE_USER_STD_BIDIRECTIONAL;
+    // IO[20] = SPI Host SCK (output)
+    reg_mprj_io_20 = GPIO_MODE_USER_STD_OUTPUT;
+    // IO[21] = SPI Host CSn (output)
+    reg_mprj_io_21 = GPIO_MODE_USER_STD_OUTPUT;
+    // IO[22] = SPI Host MOSI (output)
+    reg_mprj_io_22 = GPIO_MODE_USER_STD_OUTPUT;
+    // IO[23] = SPI Host MISO (input)
+    reg_mprj_io_23 = GPIO_MODE_USER_STD_INPUT_NOPULL;
+
+    // Apply IO configuration
+    reg_mprj_xfer = 1;
+    while (reg_mprj_xfer == 1);
+
+    // Release user area from reset
+    // (Caravel wb_rst_i is active-high; clearing it starts user design)
+    reg_wb_enable = 1;  // Enable Wishbone to user area
+
+    // Management SoC enters idle loop
+    // Ibex is now running from its boot ROM
+    while (1) {
+        // Optionally: monitor user_irq signals
+    }
+}</pre>
+
+  <h2 id="gls-setup">GLS Setup</h2>
+
+  <h3 id="files-needed">Required Files</h3>
+
+  <table>
+    <tr><th>File</th><th>Source</th><th>Purpose</th></tr>
+    <tr><td>Gate-level netlist</td><td>Stream 6 / Stream 7</td><td>Synthesized design</td></tr>
+    <tr><td>SDF file</td><td>Stream 7 (OpenSTA)</td><td>Timing annotation</td></tr>
+    <tr><td>Cell models</td><td>GF180MCU PDK</td><td>Behavioral cell simulation</td></tr>
+    <tr><td>DFFRAM behavioral</td><td>DFFRAM project</td><td>Memory model</td></tr>
+    <tr><td>Caravel testbench</td><td>caravel_user_project</td><td>Full Caravel wrapper</td></tr>
+  </table>
+
+  <h3 id="gls-testbench">GLS Testbench</h3>
+
+<pre>`timescale 1ns / 1ps
+
+module tb_ibex_gls;
+
+  reg  clock;
+  reg  RSTB;
+  reg  CSB;
+  reg  power1, power2;
+
+  wire gpio;
+  wire [37:0] mprj_io;
+
+  // UART output capture
+  wire uart_tx = mprj_io[0];
+
+  // Clock: 10 MHz (100ns period) — Caravel default
+  initial clock = 0;
+  always #50 clock = ~clock;
+
+  // Power-on sequence
+  initial begin
+    power1 = 0; power2 = 0;
+    #100; power1 = 1;
+    #100; power2 = 1;
+  end
+
+  // Reset sequence
+  initial begin
+    RSTB = 0;
+    CSB  = 1;
+    #2000;
+    RSTB = 1;  // Release reset
+    #1000;
+    CSB  = 0;  // Enable SPI flash (management SoC boot)
+  end
+
+  // SPI flash model for management SoC firmware
+  spiflash #(
+    .FILENAME("caravel_mgmt_firmware.hex")
+  ) u_spiflash (
+    .csb(CSB),
+    .clk(clock),
+    .io0(mprj_io[33]),  // MOSI
+    .io1(mprj_io[34]),  // MISO
+    .io2(),
+    .io3()
+  );
+
+  // DUT: Full Caravel with user project
+  caravel u_caravel (
+    .vddio    (power1),
+    .vddio_2  (power1),
+    .vssio    (1'b0),
+    .vssio_2  (1'b0),
+    .vdda     (power1),
+    .vssa     (1'b0),
+    .vccd     (power2),
+    .vssd     (1'b0),
+    .vdda1    (power1),
+    .vdda1_2  (power1),
+    .vdda2    (power1),
+    .vssa1    (1'b0),
+    .vssa1_2  (1'b0),
+    .vssa2    (1'b0),
+    .vccd1    (power2),
+    .vccd2    (power2),
+    .vssd1    (1'b0),
+    .vssd2    (1'b0),
+    .clock    (clock),
+    .gpio     (gpio),
+    .mprj_io  (mprj_io),
+    .resetb   (RSTB)
+  );
+
+  // SDF back-annotation
+  initial begin
+    $sdf_annotate(
+      "runs/RUN_latest/final/sdf/ibex_demo_system.sdf",
+      u_caravel.mprj.u_ibex_soc,
+      , , "MAXIMUM"
+    );
+  end
+
+  // UART monitor
+  // ... (capture and print UART TX output)
+
+  // Timeout
+  initial begin
+    #50_000_000;  // 50 ms simulated time
+    $display("TIMEOUT — check if management SoC firmware booted");
+    $finish;
+  end
+
+  initial begin
+    $dumpfile("gls.vcd");
+    $dumpvars(0, tb_ibex_gls);
+  end
+
+endmodule</pre>
+
+  <h2 id="run-gls">Running GLS</h2>
+
+<pre># Compile with Icarus Verilog
+iverilog -o gls_sim \
+  -g2005-sv \
+  -DFUNCTIONAL -DSIM -DUSE_POWER_PINS \
+  -I $PDK_ROOT/$PDK/libs.ref/gf180mcu_fd_sc_mcu7t5v0/verilog \
+  $PDK_ROOT/$PDK/libs.ref/gf180mcu_fd_sc_mcu7t5v0/verilog/primitives.v \
+  $PDK_ROOT/$PDK/libs.ref/gf180mcu_fd_sc_mcu7t5v0/verilog/gf180mcu_fd_sc_mcu7t5v0.v \
+  caravel/verilog/rtl/*.v \
+  runs/RUN_latest/final/nl/ibex_demo_system.v \
+  macros/DFFRAM.v \
+  tb_ibex_gls.v
+
+# Run
+vvp gls_sim
+
+# View waveforms
+gtkwave gls.vcd &amp;</pre>
+
+  <h2 id="checks">GLS Pass Criteria</h2>
+
+  <ul class="checklist">
+    <li>Management SoC boots and configures IO muxes</li>
+    <li>User area reset released correctly</li>
+    <li>Ibex boot ROM executes (PC advances from reset vector)</li>
+    <li>UART "Hello World" appears on <code>mprj_io[0]</code></li>
+    <li>No timing violations (with SDF annotation at MAXIMUM corner)</li>
+    <li>No X-propagation in critical data paths</li>
+    <li>GPIO toggles match expected pattern</li>
+    <li>SRAM read/write produces correct data post-synthesis</li>
+  </ul>
+
+  <h2 id="debug-gls">Debugging GLS Failures</h2>
+
+  <table>
+    <tr><th>Symptom</th><th>Likely Cause</th><th>Fix</th></tr>
+    <tr><td>Mgmt SoC doesn't boot</td><td>SPI flash hex file path wrong</td><td>Check <code>FILENAME</code> parameter</td></tr>
+    <tr><td>User area stays in reset</td><td>Mgmt firmware missing IO config</td><td>Verify <code>reg_mprj_xfer</code> completes</td></tr>
+    <tr><td>Timing violations in SDF</td><td>Path too slow at 20 MHz</td><td>Re-run synthesis with <code>DELAY</code> strategy</td></tr>
+    <tr><td>X in register outputs</td><td>Missing reset on flops</td><td>Check reset connectivity in netlist</td></tr>
+    <tr><td>Ibex hangs after boot</td><td>Memory access fails</td><td>Check DFFRAM behavioral model</td></tr>
+  </table>
+
+  <div class="nav-buttons">
+    <a href="07_pnr.html" class="nav-btn">&larr; Place &amp; Route</a>
+    <a href="09_tapeout.html" class="nav-btn">Next: Tapeout &rarr;</a>
+  </div>
+</main>
+
+<aside class="toc">
+  <div class="toc-title">On This Page</div>
+  <ul>
+    <li><a href="#why-gls">Why GLS?</a></li>
+    <li><a href="#caravel-wrapper">Caravel Integration</a>
+      <ul>
+        <li><a href="#mgmt-firmware">Mgmt SoC Firmware</a></li>
+      </ul>
+    </li>
+    <li><a href="#gls-setup">GLS Setup</a></li>
+    <li><a href="#run-gls">Running GLS</a></li>
+    <li><a href="#checks">Pass Criteria</a></li>
+    <li><a href="#debug-gls">Debugging</a></li>
+  </ul>
+</aside>
+
+<footer class="footer">
+  Minimal Ibex SoC Documentation &mdash; Educational Reference &mdash; Not for Production Use
+</footer>
+
+</body>
+</html>

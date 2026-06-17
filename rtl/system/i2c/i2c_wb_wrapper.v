@@ -1,3 +1,5 @@
+`timescale 1ns / 10ps
+
 module i2c_wb_wrapper #(
     parameter int AW = 32,
     parameter int DW = 32

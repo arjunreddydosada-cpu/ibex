@@ -10,7 +10,7 @@
 
 module ram_2p #(
     parameter int Depth       = 128,
-    parameter     MemInitFile = ""
+    parameter MemInitFile = "/home/arjun/minimal-ibex-soc/ram.vmem"
 ) (
     input               clk_i,
     input               rst_ni,
@@ -62,6 +62,7 @@ module ram_2p #(
     end else begin
       a_rvalid_o <= a_req_i;
       b_rvalid_o <= b_req_i;
+      // $display("FETCH addr=%h data=%h req=%b",b_addr_i,b_rdata_o,b_req_i);
     end
   end
 

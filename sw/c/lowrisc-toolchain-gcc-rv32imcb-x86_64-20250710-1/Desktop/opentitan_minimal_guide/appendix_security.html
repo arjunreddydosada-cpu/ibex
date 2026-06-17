@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Appendix C: Security Implications — Minimal Ibex SoC</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="prod-banner">
+  NOT FOR PRODUCTION — This is an educational reference design with no security hardening. See <a href="#threat-model">Threat Model</a>.
+</div>
+
+<button class="mobile-menu-btn" onclick="document.querySelector('.sidebar').classList.toggle('open')">&#9776;</button>
+
+<aside class="sidebar">
+  <div class="logo">Ibex → Silicon</div>
+  <nav><ul>
+    <li><a href="index.html">Overview</a></li>
+    <li class="section-label">Getting Started</li>
+    <li><a href="00_quick_start.html">Quick Start</a></li>
+    <li><a href="00_environment.html">Environment Setup</a></li>
+    <li class="section-label">Build Streams</li>
+    <li><a href="01_configuration.html">1. SoC Configuration</a></li>
+    <li><a href="02_sv_conversion.html">2. SV → Verilog</a></li>
+    <li><a href="03_memory_subsystem.html">3. Memory Subsystem</a></li>
+    <li><a href="04_simulation.html">4. Simulation</a></li>
+    <li><a href="05_fpga_validation.html">5. FPGA Validation</a></li>
+    <li><a href="06_synthesis.html">6. Synthesis</a></li>
+    <li><a href="07_pnr.html">7. Place &amp; Route</a></li>
+    <li><a href="08_gls.html">8. Gate-Level Sim</a></li>
+    <li><a href="09_tapeout.html">9. Tapeout</a></li>
+    <li class="section-label">Appendices</li>
+    <li><a href="appendix_ip_map.html">A. IP Map</a></li>
+    <li><a href="appendix_alternatives.html">B. Alternatives</a></li>
+    <li><a href="appendix_security.html" class="active">C. Security</a></li>
+  </ul></nav>
+</aside>
+
+<main class="content">
+  <h1>Appendix C: Security Implications</h1>
+  <p class="subtitle">Threat model, removed security features, and optional hardening</p>
+
+  <div class="callout blocker">
+    <div class="callout-title">Critical: Not for Production</div>
+    This design has <strong>zero security hardening</strong>. Any code on the CPU has full access to
+    everything. Any physical JTAG access grants total control. This is an educational reference design
+    — do not use it in any product, safety-critical application, or deployment where security matters.
+    <br><br>
+    <strong>Historical warning:</strong> The ESP8266 shipped development firmware in production products.
+    The nRF51's open debug port was exploited across millions of fitness trackers. Reference designs
+    get copied into production — adding security after tapeout is impossible for hardware.
+  </div>
+
+  <h2 id="threat-model">Threat Model</h2>
+
+  <p>This design's security posture, stated explicitly:</p>
+
+  <table>
+    <tr><th>Attack Vector</th><th>Protection Level</th><th>Consequence</th></tr>
+    <tr>
+      <td>Physical JTAG access</td>
+      <td style="color:#c62828;font-weight:600;">None</td>
+      <td>Full CPU control: halt, read/write all memory, inject code, single-step</td>
+    </tr>
+    <tr>
+      <td>Software privilege escalation</td>
+      <td style="color:#c62828;font-weight:600;">None (no PMP)</td>
+      <td>User-mode code can access all memory, all CSRs, all peripherals</td>
+    </tr>
+    <tr>
+      <td>Boot integrity</td>
+      <td style="color:#c62828;font-weight:600;">None</td>
+      <td>No verification of boot ROM or SPI flash contents</td>
+    </tr>
+    <tr>
+      <td>UART snooping</td>
+      <td style="color:#c62828;font-weight:600;">None</td>
+      <td>All UART data in plaintext</td>
+    </tr>
+    <tr>
+      <td>Memory readout</td>
+      <td style="color:#c62828;font-weight:600;">None</td>
+      <td>SRAM contents readable via JTAG or any software</td>
+    </tr>
+    <tr>
+      <td>Firmware extraction</td>
+      <td style="color:#c62828;font-weight:600;">None</td>
+      <td>SPI flash readable; boot ROM synthesized in plain gates</td>
+    </tr>
+    <tr>
+      <td>Clock/voltage glitching</td>
+      <td style="color:#c62828;font-weight:600;">None</td>
+      <td>No glitch detectors; no voltage monitoring</td>
+    </tr>
+    <tr>
+      <td>Side-channel analysis</td>
+      <td style="color:#c62828;font-weight:600;">None</td>
+      <td>No masking, no constant-time hardware</td>
+    </tr>
+  </table>
+
+  <h2 id="jtag-risk">Open JTAG: The Critical Risk</h2>
+
+  <p>The RISC-V debug module provides unauthenticated access to:</p>
+
+  <ul>
+    <li><strong>Halt/resume</strong> the CPU at any point</li>
+    <li><strong>Read/write all SRAM</strong> — including stack, heap, and data</li>
+    <li><strong>Read/write all CSRs</strong> — including mstatus, mie, mtvec</li>
+    <li><strong>Inject and execute arbitrary instructions</strong> via the abstract command interface</li>
+    <li><strong>Single-step</strong> through any code path</li>
+    <li><strong>Set hardware breakpoints</strong></li>
+    <li><strong>Access all peripherals</strong> via system bus access (SBA)</li>
+  </ul>
+
+  <div class="callout security">
+    <div class="callout-title">FPGA vs. ASIC Risk Difference</div>
+    <strong>On FPGA:</strong> Standard practice. The FPGA can be reflashed to disable JTAG. Acceptable for development.
+    <br><br>
+    <strong>On ASIC:</strong> The JTAG pins are <strong>permanently bonded to the package</strong>.
+    There is no fuse-based disable, no debug authentication, and no way to lock it after fabrication.
+    The fabricated chip has permanently open debug access with zero mitigation.
+  </div>
+
+  <h2 id="removed-features">What Was Removed (and What You Lose)</h2>
+
+  <table>
+    <tr><th>Removed IP</th><th>What You Lose</th><th>User-Facing Consequence</th></tr>
+    <tr><td>SecureIbex features</td><td>Data-independent timing, register file ECC, hardened PC</td><td>Vulnerable to timing side-channels and fault injection</td></tr>
+    <tr><td>PMP (disabled)</td><td>Physical Memory Protection</td><td>No M-mode/U-mode isolation; FreeRTOS task isolation is meaningless</td></tr>
+    <tr><td>AES/HMAC/KMAC</td><td>Hardware cryptographic acceleration</td><td>No secure communication; must use (slow) software crypto</td></tr>
+    <tr><td>OTBN</td><td>Asymmetric crypto accelerator</td><td>No TLS/ECDSA/RSA possible at reasonable speed</td></tr>
+    <tr><td>OTP Controller</td><td>One-time-programmable storage</td><td>No device-unique identity; no hardware configuration lock; no secret storage</td></tr>
+    <tr><td>Key Manager</td><td>Key derivation hierarchy</td><td>No key isolation; all keys in SRAM (readable via JTAG)</td></tr>
+    <tr><td>Lifecycle Controller</td><td>Device lifecycle states</td><td>No manufacturing → deployment → end-of-life transitions</td></tr>
+    <tr><td>Alert Handler</td><td>Security alert aggregation</td><td>No tamper detection or response</td></tr>
+    <tr><td>Entropy Source / CSRNG</td><td>Hardware random number generation</td><td>No cryptographic RNG; software PRNG only</td></tr>
+    <tr><td>ROM Controller</td><td>ROM integrity checking</td><td>Boot ROM corruption goes undetected</td></tr>
+    <tr><td>SRAM Controller</td><td>SRAM scrambling</td><td>SRAM contents in plaintext; trivially readable</td></tr>
+    <tr><td>Flash Controller</td><td>Flash access control</td><td>N/A (no embedded flash in GF180MCU)</td></tr>
+  </table>
+
+  <h2 id="pmp-detail">PMP: The Most Important Missing Feature</h2>
+
+  <div class="callout warning">
+    <div class="callout-title">PMP is Disabled</div>
+    Ibex defaults to <code>PMPEnable = 0</code>. The <a href="01_configuration.html">configuration</a>
+    in this guide keeps it disabled for area savings (~2 kGE). This has significant consequences.
+  </div>
+
+  <p>Without PMP:</p>
+  <ul>
+    <li>The M-mode / U-mode distinction is <strong>meaningless</strong> — U-mode code can access all memory</li>
+    <li>FreeRTOS tasks can read/write each other's stack and data</li>
+    <li>Any task can reprogram the timer, disable interrupts, or modify exception vectors</li>
+    <li>A buggy task can corrupt the kernel</li>
+    <li>There is no sandboxing of any kind</li>
+  </ul>
+
+  <p>If you enable PMP (see <a href="#hardening">Optional Hardening</a>), you get basic isolation
+     at ~0 extra gate cost (PMP registers are in the CSR file).</p>
+
+  <h2 id="hardening">Optional Hardening (Low-Cost Additions)</h2>
+
+  <p>These mitigations cost less than 3% of the gate budget (~1,000 gates) and significantly
+     improve the design's robustness:</p>
+
+  <table>
+    <tr><th>Mitigation</th><th>Cost</th><th>How</th><th>What It Fixes</th></tr>
+    <tr>
+      <td><strong>Enable PMP</strong></td>
+      <td>~0 extra gates</td>
+      <td>Set <code>PMPEnable = 1</code>, <code>PMPNumRegions = 4</code> in Ibex config</td>
+      <td>M-mode/U-mode isolation; meaningful FreeRTOS task protection</td>
+    </tr>
+    <tr>
+      <td><strong>JTAG disable pin</strong></td>
+      <td>~2 gates</td>
+      <td>AND gate on JTAG TCK with an external pin (active-low enable)</td>
+      <td>Physical JTAG lockout when pin pulled low; essential for ASIC</td>
+    </tr>
+    <tr>
+      <td><strong>Boot ROM CRC32</strong></td>
+      <td>~200 gates</td>
+      <td>CRC32 check of ROM contents at boot; halt if mismatch</td>
+      <td>Detects ROM corruption (manufacturing defect, not malicious tampering)</td>
+    </tr>
+    <tr>
+      <td><strong>Watchdog timer</strong></td>
+      <td>~500 gates</td>
+      <td>Simple countdown timer; resets CPU if not periodically serviced</td>
+      <td>Recovers from software hangs; basic reliability</td>
+    </tr>
+    <tr>
+      <td><strong>Bus error response</strong></td>
+      <td>~50 gates</td>
+      <td>Return error on access to unmapped address ranges</td>
+      <td>Prevents bus hang on invalid memory access; CPU traps cleanly</td>
+    </tr>
+  </table>
+
+  <h3 id="jtag-disable">JTAG Disable Pin (Recommended for ASIC)</h3>
+
+<pre>// Minimal JTAG disable — AND gate on TCK
+// Pull jtag_enable_i LOW to disable JTAG
+wire jtag_tck_gated = jtag_tck_i &amp; jtag_enable_i;
+
+// Use jtag_tck_gated instead of jtag_tck_i
+// When disabled: no clock to JTAG TAP = completely inert</pre>
+
+  <h3 id="pmp-enable">Enabling PMP</h3>
+
+<pre>// In Ibex instantiation (01_configuration.html):
+ibex_top #(
+  .PMPEnable      (1'b1),       // Enable PMP
+  .PMPGranularity (0),          // Byte granularity
+  .PMPNumRegions  (4),          // 4 regions sufficient for basic isolation
+  // ... other params unchanged
+) u_ibex_top (...);</pre>
+
+  <p>Software setup (in boot code):</p>
+
+<pre>// Example: protect kernel region (ROM + kernel data)
+// PMP region 0: ROM (read-only, M-mode only)
+csrw pmpaddr0, 0x00100400    // Top of ROM (4KB, NAPOT)
+csrw pmpcfg0, 0x09           // L=0, A=NAPOT, R=1, W=0, X=1
+
+// PMP region 1: SRAM stack guard (no access)
+csrw pmpaddr1, 0x00103000    // Top of SRAM (8 KB)
+csrw pmpcfg0, (0x00 &lt;&lt; 8)   // No access (stack overflow guard)</pre>
+
+  <h2 id="comparison">Security Comparison</h2>
+
+  <table>
+    <tr><th>Feature</th><th>This Design</th><th>OpenTitan Earl Grey</th><th>Typical MCU (e.g., STM32)</th></tr>
+    <tr><td>JTAG authentication</td><td style="color:#c62828;">None</td><td>Password + lifecycle</td><td>Read protection levels</td></tr>
+    <tr><td>Memory protection</td><td style="color:#c62828;">None (PMP off)</td><td>PMP + SRAM scrambling</td><td>MPU</td></tr>
+    <tr><td>Secure boot</td><td style="color:#c62828;">None</td><td>ROM → verified flash chain</td><td>Varies</td></tr>
+    <tr><td>Hardware crypto</td><td style="color:#c62828;">None</td><td>AES, SHA, KMAC, OTBN</td><td>AES, SHA (some models)</td></tr>
+    <tr><td>RNG</td><td style="color:#c62828;">None</td><td>TRNG + DRBG</td><td>TRNG (some models)</td></tr>
+    <tr><td>Lifecycle management</td><td style="color:#c62828;">None</td><td>Full (OTP-backed)</td><td>Read protection fuses</td></tr>
+    <tr><td>Tamper detection</td><td style="color:#c62828;">None</td><td>Alert handler</td><td>Varies</td></tr>
+    <tr><td>Fault injection resistance</td><td style="color:#c62828;">None</td><td>SecureIbex hardening</td><td>Limited</td></tr>
+  </table>
+
+  <h2 id="full-security">Path to Full Security</h2>
+
+  <p>If security is eventually needed, the path is not incremental — it requires a fundamentally
+     different design:</p>
+
+  <ol>
+    <li>Use the full <a href="https://opentitan.org">OpenTitan</a> Earl Grey SoC (or a future standalone subset)</li>
+    <li>Use a fabrication process with OTP/eFuse support</li>
+    <li>Enable SecureIbex features (data-independent timing, register file ECC)</li>
+    <li>Implement secure boot chain with ROM → OTP → flash verification</li>
+    <li>Add lifecycle management for manufacturing → deployment transitions</li>
+    <li>Budget for ~500 kGE and a significantly larger die area</li>
+  </ol>
+
+  <div class="callout info">
+    <div class="callout-title">OpenTitan Security Model</div>
+    For a comprehensive understanding of what full silicon security looks like, see the
+    <a href="https://opentitan.org/book/doc/security/">OpenTitan Security Model</a> documentation.
+    This guide's minimal design is at the opposite end of the spectrum.
+  </div>
+
+  <div class="nav-buttons">
+    <a href="appendix_alternatives.html" class="nav-btn">&larr; Appendix B: Alternatives</a>
+    <a href="index.html" class="nav-btn">Back to Overview &rarr;</a>
+  </div>
+</main>
+
+<aside class="toc">
+  <div class="toc-title">On This Page</div>
+  <ul>
+    <li><a href="#threat-model">Threat Model</a></li>
+    <li><a href="#jtag-risk">Open JTAG Risk</a></li>
+    <li><a href="#removed-features">Removed Features</a></li>
+    <li><a href="#pmp-detail">PMP: Missing Feature</a></li>
+    <li><a href="#hardening">Optional Hardening</a>
+      <ul>
+        <li><a href="#jtag-disable">JTAG Disable Pin</a></li>
+        <li><a href="#pmp-enable">Enabling PMP</a></li>
+      </ul>
+    </li>
+    <li><a href="#comparison">Security Comparison</a></li>
+    <li><a href="#full-security">Path to Full Security</a></li>
+  </ul>
+</aside>
+
+<footer class="footer">
+  Minimal Ibex SoC Documentation &mdash; Educational Reference &mdash; Not for Production Use
+</footer>
+
+</body>
+</html>

@@ -61,7 +61,7 @@ initial begin
   void'($value$plusargs("show_mem_paths=%0b", show_mem_paths));
   if (show_mem_paths) $display("%m");
 
-  if (MemInitFile != "") begin : gen_meminit
+    if (MemInitFile != "") begin : gen_meminit
       $display("Initializing memory %m from file '%s'.", MemInitFile);
       $readmemh(MemInitFile, mem);
   end

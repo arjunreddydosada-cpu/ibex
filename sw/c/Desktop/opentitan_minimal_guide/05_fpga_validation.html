@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Stream 5: FPGA Validation — Minimal Ibex SoC</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="prod-banner">
+  NOT FOR PRODUCTION — This is an educational reference design with no security hardening. See <a href="appendix_security.html" style="color:#fff;text-decoration:underline;">Security Implications</a>.
+</div>
+
+<button class="mobile-menu-btn" onclick="document.querySelector('.sidebar').classList.toggle('open')">&#9776;</button>
+
+<aside class="sidebar">
+  <div class="logo">Ibex → Silicon</div>
+  <nav><ul>
+    <li><a href="index.html">Overview</a></li>
+    <li class="section-label">Getting Started</li>
+    <li><a href="00_quick_start.html">Quick Start</a></li>
+    <li><a href="00_environment.html">Environment Setup</a></li>
+    <li class="section-label">Build Streams</li>
+    <li><a href="01_configuration.html">1. SoC Configuration</a></li>
+    <li><a href="02_sv_conversion.html">2. SV → Verilog</a></li>
+    <li><a href="03_memory_subsystem.html">3. Memory Subsystem</a></li>
+    <li><a href="04_simulation.html">4. Simulation</a></li>
+    <li><a href="05_fpga_validation.html" class="active">5. FPGA Validation</a></li>
+    <li><a href="06_synthesis.html">6. Synthesis</a></li>
+    <li><a href="07_pnr.html">7. Place &amp; Route</a></li>
+    <li><a href="08_gls.html">8. Gate-Level Sim</a></li>
+    <li><a href="09_tapeout.html">9. Tapeout</a></li>
+    <li class="section-label">Appendices</li>
+    <li><a href="appendix_ip_map.html">A. IP Map</a></li>
+    <li><a href="appendix_alternatives.html">B. Alternatives</a></li>
+    <li><a href="appendix_security.html">C. Security</a></li>
+  </ul></nav>
+</aside>
+
+<main class="content">
+  <h1>Stream 5: FPGA Validation</h1>
+  <p class="subtitle">Hardware bring-up on Arty A7-35T before committing to ASIC</p>
+
+  <div class="callout info">
+    <div class="callout-title">Why FPGA First?</div>
+    FPGA catches real-world issues that simulation misses: clock domain problems, reset sequencing,
+    I/O timing, and peripheral interaction. An ASIC respin costs $50K+; an FPGA reflash takes seconds.
+  </div>
+
+  <h2 id="boards">Board Comparison</h2>
+
+  <table>
+    <tr>
+      <th>Board</th><th>FPGA</th><th>LUTs</th><th>BRAM</th><th>Price</th>
+      <th>Open-Source Toolchain?</th><th>Status</th>
+    </tr>
+    <tr>
+      <td><strong>Arty A7-35T</strong></td><td>Xilinx XC7A35T</td><td>33,280</td><td>225 KB</td><td>~$130</td>
+      <td>No (Vivado only)</td><td><span class="badge badge-golden">Golden Path</span></td>
+    </tr>
+    <tr>
+      <td>OrangeCrab</td><td>Lattice ECP5-25F</td><td>24,000</td><td>126 KB</td><td>~$60</td>
+      <td>Yes (Yosys+nextpnr)</td><td><span class="badge badge-optional">Alternative</span></td>
+    </tr>
+    <tr>
+      <td>Tang Nano 20K</td><td>Gowin GW2A-18</td><td>20,736</td><td>828 Kb</td><td>~$20</td>
+      <td>Partial (Yosys+Apicula)</td><td><span class="badge badge-optional">Alternative</span></td>
+    </tr>
+    <tr>
+      <td>Nexys A7</td><td>Xilinx XC7A100T</td><td>101,440</td><td>607 KB</td><td>~$260</td>
+      <td>No</td><td><span class="badge badge-optional">If more resources needed</span></td>
+    </tr>
+  </table>
+
+  <h2 id="resource">FPGA Resource Utilization</h2>
+
+  <table>
+    <tr><th>Resource</th><th>Used</th><th>Available (A7-35T)</th><th>Utilization</th></tr>
+    <tr><td>LUTs</td><td>~8,000–10,000</td><td>33,280</td><td>~24–30%</td></tr>
+    <tr><td>FFs</td><td>~4,000–5,000</td><td>66,560</td><td>~6–8%</td></tr>
+    <tr><td>BRAM (36Kb)</td><td>4–8</td><td>50</td><td>~8–16%</td></tr>
+    <tr><td>DSP</td><td>4</td><td>90</td><td>~4%</td></tr>
+  </table>
+
+  <div class="callout success">
+    <div class="callout-title">Plenty of Room</div>
+    The minimal Ibex SoC (with I2C and SPI Host) uses less than 30% of the Arty A7-35T. The FPGA can run at 50 MHz
+    (the ASIC target is a conservative 20 MHz).
+  </div>
+
+  <h2 id="vivado">Vivado Build (Golden Path)</h2>
+
+  <h3 id="vivado-build">Build Bitstream</h3>
+
+<pre># Using FuseSoC (recommended)
+fusesoc --cores-root=. run --target=synth --tool=vivado \
+  --setup --build lowrisc:ibex:demo_system
+
+# Manual Vivado (if not using FuseSoC):
+vivado -mode batch -source build.tcl</pre>
+
+  <h3 id="xdc">XDC Constraints (Arty A7)</h3>
+
+  <div class="callout warning">
+    <div class="callout-title">Pin Labels</div>
+    The UART TX/RX pins D10 and A9 connect to the <strong>on-board FTDI USB-UART</strong> chip
+    (FT2232HQ), not to PMOD JA. This provides a USB serial port via the micro-USB connector.
+  </div>
+
+<pre>## Clock — 100 MHz oscillator on Arty A7
+set_property -dict {PACKAGE_PIN E3  IOSTANDARD LVCMOS33} [get_ports clk_sys_i]
+create_clock -period 10.000 -name sys_clk [get_ports clk_sys_i]
+
+## Reset — Active-low, directly from BTN0
+set_property -dict {PACKAGE_PIN D9  IOSTANDARD LVCMOS33} [get_ports rst_sys_ni]
+
+## UART — FTDI USB-UART (directly on board via micro-USB)
+set_property -dict {PACKAGE_PIN D10 IOSTANDARD LVCMOS33} [get_ports uart_tx_o]
+set_property -dict {PACKAGE_PIN A9  IOSTANDARD LVCMOS33} [get_ports uart_rx_i]
+
+## JTAG Debug — PMOD JB (directly accessible header)
+set_property -dict {PACKAGE_PIN E15 IOSTANDARD LVCMOS33} [get_ports jtag_tck_i]
+set_property -dict {PACKAGE_PIN E16 IOSTANDARD LVCMOS33} [get_ports jtag_tms_i]
+set_property -dict {PACKAGE_PIN D15 IOSTANDARD LVCMOS33} [get_ports jtag_tdi_i]
+set_property -dict {PACKAGE_PIN C15 IOSTANDARD LVCMOS33} [get_ports jtag_tdo_o]
+set_property -dict {PACKAGE_PIN J17 IOSTANDARD LVCMOS33} [get_ports jtag_trst_ni]
+
+## GPIO — directly mapped to LEDs (active-high)
+set_property -dict {PACKAGE_PIN H5  IOSTANDARD LVCMOS33} [get_ports {gpio_o[0]}]
+set_property -dict {PACKAGE_PIN J5  IOSTANDARD LVCMOS33} [get_ports {gpio_o[1]}]
+set_property -dict {PACKAGE_PIN T9  IOSTANDARD LVCMOS33} [get_ports {gpio_o[2]}]
+set_property -dict {PACKAGE_PIN T10 IOSTANDARD LVCMOS33} [get_ports {gpio_o[3]}]
+
+## SPI Flash — PMOD JA
+set_property -dict {PACKAGE_PIN G13 IOSTANDARD LVCMOS33} [get_ports spi_sck_o]
+set_property -dict {PACKAGE_PIN B11 IOSTANDARD LVCMOS33} [get_ports spi_csn_o]
+set_property -dict {PACKAGE_PIN A11 IOSTANDARD LVCMOS33} [get_ports spi_mosi_o]
+set_property -dict {PACKAGE_PIN D12 IOSTANDARD LVCMOS33} [get_ports spi_miso_i]
+
+## I2C — PMOD JC (open-drain, internal pull-ups enabled)
+set_property -dict {PACKAGE_PIN U12 IOSTANDARD LVCMOS33 PULLUP true} [get_ports i2c_scl_io]
+set_property -dict {PACKAGE_PIN V12 IOSTANDARD LVCMOS33 PULLUP true} [get_ports i2c_sda_io]
+
+## SPI Host — PMOD JD
+set_property -dict {PACKAGE_PIN D4  IOSTANDARD LVCMOS33} [get_ports spih_sck_o]
+set_property -dict {PACKAGE_PIN D3  IOSTANDARD LVCMOS33} [get_ports spih_csn_o]
+set_property -dict {PACKAGE_PIN F4  IOSTANDARD LVCMOS33} [get_ports spih_mosi_o]
+set_property -dict {PACKAGE_PIN F3  IOSTANDARD LVCMOS33} [get_ports spih_miso_i]</pre>
+
+  <h2 id="program">Programming and Testing</h2>
+
+  <h3 id="program-fpga">Program the FPGA</h3>
+
+<pre># openFPGALoader (open-source, recommended)
+openFPGALoader -b arty_a7_35t \
+  build/lowrisc_ibex_demo_system_0/synth-vivado/lowrisc_ibex_demo_system_0.bit
+
+# Or Vivado Hardware Manager
+vivado -mode batch -source program.tcl</pre>
+
+  <h3 id="uart-connect">Connect UART</h3>
+
+<pre># Find the FTDI USB-UART device
+ls /dev/ttyUSB*       # Linux
+ls /dev/tty.usbserial-*  # macOS
+
+# Connect at 115200 baud
+screen /dev/ttyUSB0 115200
+# Or: minicom -D /dev/ttyUSB0 -b 115200
+# Or: picocom -b 115200 /dev/ttyUSB0</pre>
+
+  <h3 id="jtag-debug">JTAG Debug</h3>
+
+<pre># OpenOCD configuration for Ibex via PMOD JB
+# openocd.cfg:
+adapter driver ftdi
+ftdi vid_pid 0x0403 0x6010
+ftdi channel 1
+ftdi layout_init 0x0088 0x008b
+adapter speed 1000
+
+transport select jtag
+jtag newtap ibex cpu -irlen 5 -expected-id 0x00000001
+
+target create ibex.cpu riscv -chain-position ibex.cpu
+init
+halt</pre>
+
+<pre># Start OpenOCD
+openocd -f openocd.cfg &amp;
+
+# Connect GDB
+riscv32-unknown-elf-gdb sw/build/demo/hello_world/demo
+(gdb) target remote :3333
+(gdb) load
+(gdb) continue</pre>
+
+  <h2 id="validation-tests">Validation Tests</h2>
+
+  <ul class="checklist">
+    <li>UART "Hello World" output at 115200 baud</li>
+    <li>GPIO LEDs blink with test pattern</li>
+    <li>Timer interrupt fires at correct interval</li>
+    <li>JTAG halt/resume works via OpenOCD</li>
+    <li>JTAG single-step through code</li>
+    <li>Memory read/write via JTAG</li>
+    <li>SPI flash read (if external flash connected)</li>
+    <li>Software interrupt delivery</li>
+    <li>I2C scan detects device on bus (e.g., EEPROM or sensor on PMOD JC)</li>
+    <li>I2C register read/write to attached peripheral</li>
+    <li>SPI Host loopback test (MOSI→MISO jumper on PMOD JD)</li>
+    <li>SPI Host read device ID from attached SPI peripheral</li>
+  </ul>
+
+  <details>
+    <summary>Alternative: Open-Source FPGA Flow (ECP5)</summary>
+    <p>For a fully open-source FPGA flow, target a Lattice ECP5 board using Yosys + nextpnr-ecp5.
+       See <a href="appendix_alternatives.html">Appendix B</a> for details.</p>
+<pre>yosys -p "synth_ecp5 -json ibex_soc.json" verilog_out/ibex_soc_merged.v
+nextpnr-ecp5 --25k --json ibex_soc.json --lpf orangecrab.lpf --textcfg ibex_soc.config
+ecppack ibex_soc.config ibex_soc.bit
+openFPGALoader -b orangeCrab ibex_soc.bit</pre>
+  </details>
+
+  <div class="nav-buttons">
+    <a href="04_simulation.html" class="nav-btn">&larr; Simulation</a>
+    <a href="06_synthesis.html" class="nav-btn">Next: Synthesis &rarr;</a>
+  </div>
+</main>
+
+<aside class="toc">
+  <div class="toc-title">On This Page</div>
+  <ul>
+    <li><a href="#boards">Board Comparison</a></li>
+    <li><a href="#resource">Resource Utilization</a></li>
+    <li><a href="#vivado">Vivado Build</a></li>
+    <li><a href="#xdc">XDC Constraints</a></li>
+    <li><a href="#program">Programming &amp; Testing</a></li>
+    <li><a href="#validation-tests">Validation Tests</a></li>
+  </ul>
+</aside>
+
+<footer class="footer">
+  Minimal Ibex SoC Documentation &mdash; Educational Reference &mdash; Not for Production Use
+</footer>
+
+</body>
+</html>

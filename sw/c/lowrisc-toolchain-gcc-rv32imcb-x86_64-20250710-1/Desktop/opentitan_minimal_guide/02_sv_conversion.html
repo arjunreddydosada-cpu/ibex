@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Stream 2: SV → Verilog — Minimal Ibex SoC</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="prod-banner">
+  NOT FOR PRODUCTION — This is an educational reference design with no security hardening. See <a href="appendix_security.html" style="color:#fff;text-decoration:underline;">Security Implications</a>.
+</div>
+
+<button class="mobile-menu-btn" onclick="document.querySelector('.sidebar').classList.toggle('open')">&#9776;</button>
+
+<aside class="sidebar">
+  <div class="logo">Ibex → Silicon</div>
+  <nav><ul>
+    <li><a href="index.html">Overview</a></li>
+    <li class="section-label">Getting Started</li>
+    <li><a href="00_quick_start.html">Quick Start</a></li>
+    <li><a href="00_environment.html">Environment Setup</a></li>
+    <li class="section-label">Build Streams</li>
+    <li><a href="01_configuration.html">1. SoC Configuration</a></li>
+    <li><a href="02_sv_conversion.html" class="active">2. SV → Verilog</a></li>
+    <li><a href="03_memory_subsystem.html">3. Memory Subsystem</a></li>
+    <li><a href="04_simulation.html">4. Simulation</a></li>
+    <li><a href="05_fpga_validation.html">5. FPGA Validation</a></li>
+    <li><a href="06_synthesis.html">6. Synthesis</a></li>
+    <li><a href="07_pnr.html">7. Place &amp; Route</a></li>
+    <li><a href="08_gls.html">8. Gate-Level Sim</a></li>
+    <li><a href="09_tapeout.html">9. Tapeout</a></li>
+    <li class="section-label">Appendices</li>
+    <li><a href="appendix_ip_map.html">A. IP Map</a></li>
+    <li><a href="appendix_alternatives.html">B. Alternatives</a></li>
+    <li><a href="appendix_security.html">C. Security</a></li>
+  </ul></nav>
+</aside>
+
+<main class="content">
+  <h1>Stream 2: SystemVerilog → Verilog</h1>
+  <p class="subtitle">Convert ibex-demo-system RTL to synthesizable Verilog using sv2v</p>
+
+  <h2 id="why">Why sv2v?</h2>
+  <p>The open-source ASIC flow (Yosys + OpenROAD) has limited SystemVerilog support.
+     <a href="https://github.com/zachjs/sv2v">sv2v</a> converts SystemVerilog to Verilog-2005,
+     handling packages, interfaces, typedefs, and parameterized types that Yosys cannot parse directly.</p>
+
+  <div class="callout success">
+    <div class="callout-title">Proven on Ibex</div>
+    sv2v handles the Ibex core well. The Azadi SoC (OpenMPW-1) used sv2v for its Ibex conversion.
+    Assertions and formal verification constructs are stripped (expected and safe for synthesis).
+  </div>
+
+  <h2 id="file-list">Files to Convert</h2>
+
+  <p>Collect all SystemVerilog sources from ibex-demo-system and its submodules:</p>
+
+<pre># List all SV files in the project
+find . -name "*.sv" -o -name "*.svh" | sort
+
+# Key directories:
+# vendor/lowrisc_ibex/rtl/          — Ibex core
+# vendor/lowrisc_ibex/shared/rtl/   — shared packages
+# rtl/system/                        — demo system top
+# vendor/pulp_riscv_dbg/             — debug module</pre>
+
+  <h3>File Collection Script</h3>
+
+<pre>#!/bin/bash
+# collect_sv_sources.sh — gather all SV files for conversion
+
+OUTDIR=verilog_out
+mkdir -p $OUTDIR
+
+# Ibex packages (must be listed first for sv2v)
+PKGS=(
+  vendor/lowrisc_ibex/rtl/ibex_pkg.sv
+  vendor/lowrisc_ibex/shared/rtl/prim_assert.sv
+  vendor/lowrisc_ibex/shared/rtl/prim_util_pkg.sv
+)
+
+# Ibex core RTL
+CORE=(
+  vendor/lowrisc_ibex/rtl/ibex_alu.sv
+  vendor/lowrisc_ibex/rtl/ibex_compressed_decoder.sv
+  vendor/lowrisc_ibex/rtl/ibex_controller.sv
+  vendor/lowrisc_ibex/rtl/ibex_counter.sv
+  vendor/lowrisc_ibex/rtl/ibex_cs_registers.sv
+  vendor/lowrisc_ibex/rtl/ibex_decoder.sv
+  vendor/lowrisc_ibex/rtl/ibex_ex_block.sv
+  vendor/lowrisc_ibex/rtl/ibex_fetch_fifo.sv
+  vendor/lowrisc_ibex/rtl/ibex_id_stage.sv
+  vendor/lowrisc_ibex/rtl/ibex_if_stage.sv
+  vendor/lowrisc_ibex/rtl/ibex_load_store_unit.sv
+  vendor/lowrisc_ibex/rtl/ibex_multdiv_fast.sv
+  vendor/lowrisc_ibex/rtl/ibex_multdiv_slow.sv
+  vendor/lowrisc_ibex/rtl/ibex_prefetch_buffer.sv
+  vendor/lowrisc_ibex/rtl/ibex_register_file_ff.sv
+  vendor/lowrisc_ibex/rtl/ibex_wb_stage.sv
+  vendor/lowrisc_ibex/rtl/ibex_core.sv
+  vendor/lowrisc_ibex/rtl/ibex_top.sv
+)
+
+# Debug module
+DBG=(
+  vendor/pulp_riscv_dbg/src/dm_pkg.sv
+  vendor/pulp_riscv_dbg/src/dm_csrs.sv
+  vendor/pulp_riscv_dbg/src/dm_mem.sv
+  vendor/pulp_riscv_dbg/src/dm_sba.sv
+  vendor/pulp_riscv_dbg/src/dm_top.sv
+  vendor/pulp_riscv_dbg/src/dmi_jtag.sv
+  vendor/pulp_riscv_dbg/src/dmi_jtag_tap.sv
+  vendor/pulp_riscv_dbg/src/dmi_cdc.sv
+)
+
+# System top
+SYS=(
+  rtl/system/ibex_demo_system.sv
+)
+
+echo "Packages: ${#PKGS[@]} files"
+echo "Core:     ${#CORE[@]} files"
+echo "Debug:    ${#DBG[@]} files"
+echo "System:   ${#SYS[@]} files"</pre>
+
+  <h2 id="conversion">Running sv2v</h2>
+
+  <h3>Basic Conversion</h3>
+<pre># Convert all files in one pass (sv2v resolves cross-file dependencies)
+sv2v ${PKGS[@]} ${CORE[@]} ${DBG[@]} ${SYS[@]} \
+  --write=$OUTDIR/ \
+  --exclude=assert \
+  --exclude=initial
+
+echo "Converted files:"
+ls -la $OUTDIR/*.v</pre>
+
+  <h3>Single-File Output (Alternative)</h3>
+<pre># Merge everything into one file (simpler for Yosys)
+sv2v ${PKGS[@]} ${CORE[@]} ${DBG[@]} ${SYS[@]} \
+  --exclude=assert \
+  --exclude=initial \
+  &gt; $OUTDIR/ibex_soc_merged.v
+
+wc -l $OUTDIR/ibex_soc_merged.v</pre>
+
+  <h2 id="what-changes">What sv2v Changes</h2>
+
+  <table>
+    <tr><th>SystemVerilog Feature</th><th>sv2v Output</th><th>Impact</th></tr>
+    <tr><td><code>package</code> / <code>import</code></td><td>Inlined constants &amp; types</td><td>None</td></tr>
+    <tr><td><code>typedef enum</code></td><td><code>localparam</code> + <code>reg</code></td><td>None</td></tr>
+    <tr><td><code>typedef struct</code></td><td>Flattened bit vectors</td><td>None — verified equivalent</td></tr>
+    <tr><td><code>interface</code></td><td>Flattened ports</td><td>None</td></tr>
+    <tr><td><code>logic</code></td><td><code>wire</code> / <code>reg</code></td><td>None</td></tr>
+    <tr><td><code>assert</code> / <code>assume</code></td><td>Stripped (--exclude)</td><td>Formal only; not synthesizable</td></tr>
+    <tr><td><code>initial</code> blocks</td><td>Stripped (--exclude)</td><td>Sim-only; not in ASIC</td></tr>
+    <tr><td>Parameterized types</td><td>Specialized instances</td><td>None</td></tr>
+  </table>
+
+  <div class="callout warning">
+    <div class="callout-title">Stripped Assertions</div>
+    sv2v strips <code>assert</code>, <code>assume</code>, <code>cover</code>, and <code>restrict</code> statements.
+    These are formal verification constructs — not synthesizable and not needed for the ASIC flow.
+    The RTL remains functionally equivalent.
+  </div>
+
+  <h2 id="validation">Validation</h2>
+
+  <h3>Step 1: Yosys Parse Check</h3>
+<pre># Verify Yosys can parse the output
+yosys -p "read_verilog $OUTDIR/ibex_soc_merged.v; hierarchy -check"
+
+# Expected: no errors, clean hierarchy</pre>
+
+  <h3>Step 2: Icarus Verilog Compile Check</h3>
+<pre># Compile-check with Icarus
+iverilog -o /dev/null -g2005-sv $OUTDIR/ibex_soc_merged.v
+
+# Should produce no errors</pre>
+
+  <h3>Step 3: Equivalence Sanity Check</h3>
+  <p>Run the same testbench against both the original SystemVerilog (Verilator) and the
+     converted Verilog (Icarus) to verify functional equivalence:</p>
+
+<pre># Verilator: original SV
+verilator --cc --exe --build --trace \
+  vendor/lowrisc_ibex/rtl/*.sv rtl/system/*.sv \
+  sim/ibex_demo_system_main.cpp
+./obj_dir/Vibex_demo_system --meminit=ram,sw/build/demo/hello_world/demo
+
+# Icarus: converted Verilog
+iverilog -o sim_v $OUTDIR/ibex_soc_merged.v sim/tb_ibex_demo_system.v
+vvp sim_v
+
+# Compare UART output from both runs</pre>
+
+  <h2 id="known-issues">Known Issues</h2>
+
+  <ul>
+    <li><strong>prim_assert.sv</strong> — Contains assertion macros. sv2v handles this, but
+        if errors occur, create an empty stub file.</li>
+    <li><strong>generate blocks</strong> — sv2v handles these well, but complex conditional
+        generates may need manual review.</li>
+    <li><strong>$clog2</strong> — Preserved in output; supported by both Yosys and Icarus.</li>
+    <li><strong>Preprocessor defines</strong> — <code>`include</code> and <code>`define</code>
+        are processed by sv2v's built-in preprocessor.</li>
+  </ul>
+
+  <h2 id="output">Output Structure</h2>
+
+  <div class="file-tree">
+verilog_out/<br>
+├── ibex_soc_merged.v &nbsp;&nbsp;&nbsp;# All-in-one (recommended for Yosys)<br>
+├── ibex_alu.v<br>
+├── ibex_core.v<br>
+├── ibex_top.v<br>
+├── ibex_demo_system.v<br>
+├── dm_top.v<br>
+├── obi2wb.v &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;# Bus bridge (already Verilog)<br>
+└── ...
+  </div>
+
+  <div class="nav-buttons">
+    <a href="01_configuration.html" class="nav-btn">&larr; SoC Configuration</a>
+    <a href="03_memory_subsystem.html" class="nav-btn">Next: Memory Subsystem &rarr;</a>
+  </div>
+</main>
+
+<aside class="toc">
+  <div class="toc-title">On This Page</div>
+  <ul>
+    <li><a href="#why">Why sv2v?</a></li>
+    <li><a href="#file-list">Files to Convert</a></li>
+    <li><a href="#conversion">Running sv2v</a></li>
+    <li><a href="#what-changes">What Changes</a></li>
+    <li><a href="#validation">Validation</a></li>
+    <li><a href="#known-issues">Known Issues</a></li>
+    <li><a href="#output">Output Structure</a></li>
+  </ul>
+</aside>
+
+<footer class="footer">
+  Minimal Ibex SoC Documentation &mdash; Educational Reference &mdash; Not for Production Use
+</footer>
+
+</body>
+</html>

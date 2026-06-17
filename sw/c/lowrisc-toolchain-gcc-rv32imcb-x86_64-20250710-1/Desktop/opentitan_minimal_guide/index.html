@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Minimal Ibex SoC — Open-Source EDA to Silicon</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="prod-banner">
+  NOT FOR PRODUCTION — This is an educational reference design with no security hardening. See <a href="appendix_security.html" style="color:#fff;text-decoration:underline;">Security Implications</a>.
+</div>
+
+<button class="mobile-menu-btn" onclick="document.querySelector('.sidebar').classList.toggle('open')">&#9776;</button>
+
+<aside class="sidebar">
+  <div class="logo">Ibex → Silicon</div>
+  <nav><ul>
+    <li><a href="index.html" class="active">Overview</a></li>
+    <li class="section-label">Getting Started</li>
+    <li><a href="00_quick_start.html">Quick Start</a></li>
+    <li><a href="00_environment.html">Environment Setup</a></li>
+    <li class="section-label">Build Streams</li>
+    <li><a href="01_configuration.html">1. SoC Configuration</a></li>
+    <li><a href="02_sv_conversion.html">2. SV → Verilog</a></li>
+    <li><a href="03_memory_subsystem.html">3. Memory Subsystem</a></li>
+    <li><a href="04_simulation.html">4. Simulation</a></li>
+    <li><a href="05_fpga_validation.html">5. FPGA Validation</a></li>
+    <li><a href="06_synthesis.html">6. Synthesis</a></li>
+    <li><a href="07_pnr.html">7. Place &amp; Route</a></li>
+    <li><a href="08_gls.html">8. Gate-Level Sim</a></li>
+    <li><a href="09_tapeout.html">9. Tapeout</a></li>
+    <li class="section-label">Appendices</li>
+    <li><a href="appendix_ip_map.html">A. IP Map</a></li>
+    <li><a href="appendix_alternatives.html">B. Alternatives</a></li>
+    <li><a href="appendix_security.html">C. Security</a></li>
+  </ul></nav>
+</aside>
+
+<main class="content">
+  <h1>Minimal Ibex SoC</h1>
+  <p class="subtitle">From RTL to silicon using fully open-source EDA tools on GF180MCU 180nm</p>
+
+  <div class="callout info">
+    <div class="callout-title">Golden Path</div>
+    This guide follows one definitive tool chain: <strong>ibex-demo-system → sv2v → Verilator → Yosys → OpenROAD → GF180MCU shuttle</strong>.
+    Alternative choices are documented in <a href="appendix_alternatives.html">Appendix B</a>.
+  </div>
+
+  <h2 id="what">What This Guide Covers</h2>
+  <p>A complete walkthrough for building a <strong>minimal but functional</strong> RISC-V SoC based on the
+     <a href="https://github.com/lowRISC/ibex">lowRISC Ibex</a> core and taking it through every stage of the
+     open-source chip design flow — from RTL simulation to a fabricated IC on a GF180MCU shuttle.</p>
+
+  <table>
+    <tr><th>Parameter</th><th>Value</th><th>Rationale</th></tr>
+    <tr><td>CPU</td><td>Ibex RV32IMC</td><td>Silicon-proven (Azadi MPW-1)</td></tr>
+    <tr><td>Platform</td><td>ibex-demo-system</td><td>Minimal Ibex SoC, Arty A7 target</td></tr>
+    <tr><td>Bus</td><td>Wishbone (via OBI bridge)</td><td>Caravel-native, avoids double translation</td></tr>
+    <tr><td>SRAM</td><td>8 KB (DFFRAM)</td><td>Fits Caravel 10 mm² user area; SPI Flash XIP for code</td></tr>
+    <tr><td>Boot ROM</td><td>4 KB (synthesized)</td><td>Initial boot code</td></tr>
+    <tr><td>External Memory</td><td>SPI Flash XIP</td><td>Larger programs (FreeRTOS)</td></tr>
+    <tr><td>Peripherals</td><td>UART, JTAG, 8-bit GPIO, RV Timer, I2C, SPI Host</td><td>Sensor/peripheral I/O</td></tr>
+    <tr><td>Interrupts</td><td>Flat (direct to Ibex IRQ inputs)</td><td>7 sources, no PLIC needed</td></tr>
+    <tr><td>Target Frequency</td><td>20 MHz (ASIC)</td><td>Prior art: 12–25 MHz on open EDA</td></tr>
+    <tr><td>Gate Count</td><td>~44 kGE (excl. SRAM)</td><td>Fits GF180MCU shuttle</td></tr>
+    <tr><td>PDK</td><td>GF180MCU (180 nm)</td><td>Better memory/cell support</td></tr>
+    <tr><td>Security</td><td>None (educational)</td><td>See <a href="appendix_security.html">Appendix C</a></td></tr>
+  </table>
+
+  <h2 id="block-diagram">Block Diagram</h2>
+  <div class="diagram-container">
+    <svg viewBox="0 0 800 620" xmlns="http://www.w3.org/2000/svg" font-family="Inter, sans-serif" font-size="12">
+      <!-- Background -->
+      <rect width="800" height="620" fill="#f8f9fa" rx="8"/>
+
+      <!-- Caravel boundary -->
+      <rect x="20" y="20" width="760" height="580" fill="none" stroke="#999" stroke-width="1" stroke-dasharray="6,3" rx="6"/>
+      <text x="40" y="44" font-size="11" fill="#999" font-weight="600">CARAVEL USER AREA</text>
+
+      <!-- Ibex Core -->
+      <rect x="60" y="80" width="200" height="120" fill="#1565c0" rx="6"/>
+      <text x="160" y="115" fill="#fff" text-anchor="middle" font-weight="700" font-size="14">Ibex Core</text>
+      <text x="160" y="135" fill="#bbdefb" text-anchor="middle" font-size="11">RV32IMC</text>
+      <text x="160" y="155" fill="#bbdefb" text-anchor="middle" font-size="11">~25 kGE</text>
+      <text x="160" y="175" fill="#bbdefb" text-anchor="middle" font-size="11">Debug Module (JTAG)</text>
+
+      <!-- OBI-to-Wishbone Bridge -->
+      <rect x="300" y="110" width="120" height="60" fill="#7b1fa2" rx="4"/>
+      <text x="360" y="137" fill="#fff" text-anchor="middle" font-weight="600" font-size="11">OBI → WB</text>
+      <text x="360" y="155" fill="#e1bee7" text-anchor="middle" font-size="10">Bridge</text>
+
+      <!-- Arrow Core to Bridge -->
+      <line x1="260" y1="140" x2="300" y2="140" stroke="#333" stroke-width="2" marker-end="url(#arrowhead)"/>
+
+      <!-- Wishbone Bus Bar -->
+      <rect x="460" y="60" width="20" height="500" fill="#f57f17" rx="2"/>
+      <text x="510" y="55" fill="#f57f17" font-weight="700" font-size="11">WISHBONE BUS</text>
+
+      <!-- Arrow Bridge to Bus -->
+      <line x1="420" y1="140" x2="460" y2="140" stroke="#333" stroke-width="2" marker-end="url(#arrowhead)"/>
+
+      <!-- SRAM 8KB + SRAM Controller -->
+      <rect x="540" y="70" width="140" height="55" fill="#2e7d32" rx="4"/>
+      <text x="610" y="93" fill="#fff" text-anchor="middle" font-weight="600" font-size="11">SRAM 8 KB</text>
+      <text x="610" y="110" fill="#c8e6c9" text-anchor="middle" font-size="10">DFFRAM + SRAM Ctrl</text>
+      <line x1="480" y1="97" x2="540" y2="97" stroke="#333" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+
+      <!-- Boot ROM 4KB -->
+      <rect x="540" y="140" width="140" height="45" fill="#2e7d32" rx="4"/>
+      <text x="610" y="160" fill="#fff" text-anchor="middle" font-weight="600" font-size="11">Boot ROM 4 KB</text>
+      <text x="610" y="175" fill="#c8e6c9" text-anchor="middle" font-size="10">Synthesized</text>
+      <line x1="480" y1="162" x2="540" y2="162" stroke="#333" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+
+      <!-- SPI Flash XIP -->
+      <rect x="540" y="200" width="140" height="45" fill="#0277bd" rx="4"/>
+      <text x="610" y="220" fill="#fff" text-anchor="middle" font-weight="600" font-size="11">SPI Flash XIP</text>
+      <text x="610" y="235" fill="#b3e5fc" text-anchor="middle" font-size="10">External Memory</text>
+      <line x1="480" y1="222" x2="540" y2="222" stroke="#333" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+
+      <!-- UART -->
+      <rect x="540" y="260" width="140" height="40" fill="#e65100" rx="4"/>
+      <text x="610" y="285" fill="#fff" text-anchor="middle" font-weight="600" font-size="11">UART</text>
+      <line x1="480" y1="280" x2="540" y2="280" stroke="#333" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+
+      <!-- GPIO -->
+      <rect x="540" y="315" width="140" height="40" fill="#e65100" rx="4"/>
+      <text x="610" y="340" fill="#fff" text-anchor="middle" font-weight="600" font-size="11">GPIO (8-bit)</text>
+      <line x1="480" y1="335" x2="540" y2="335" stroke="#333" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+
+      <!-- Timer -->
+      <rect x="540" y="370" width="140" height="40" fill="#e65100" rx="4"/>
+      <text x="610" y="395" fill="#fff" text-anchor="middle" font-weight="600" font-size="11">RV Timer</text>
+      <line x1="480" y1="390" x2="540" y2="390" stroke="#333" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+
+      <!-- I2C -->
+      <rect x="540" y="425" width="140" height="40" fill="#ad1457" rx="4"/>
+      <text x="610" y="450" fill="#fff" text-anchor="middle" font-weight="600" font-size="11">I2C Controller</text>
+      <line x1="480" y1="445" x2="540" y2="445" stroke="#333" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+
+      <!-- SPI Host -->
+      <rect x="540" y="480" width="140" height="40" fill="#ad1457" rx="4"/>
+      <text x="610" y="505" fill="#fff" text-anchor="middle" font-weight="600" font-size="11">SPI Host</text>
+      <line x1="480" y1="500" x2="540" y2="500" stroke="#333" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+
+      <!-- Interrupt Lines -->
+      <line x1="540" y1="280" x2="530" y2="280" stroke="#c62828" stroke-width="1" stroke-dasharray="3,2"/>
+      <line x1="530" y1="280" x2="530" y2="550" stroke="#c62828" stroke-width="1" stroke-dasharray="3,2"/>
+      <line x1="530" y1="550" x2="160" y2="550" stroke="#c62828" stroke-width="1" stroke-dasharray="3,2"/>
+      <line x1="160" y1="550" x2="160" y2="200" stroke="#c62828" stroke-width="1" stroke-dasharray="3,2" marker-end="url(#arrowred)"/>
+      <text x="350" y="565" fill="#c62828" font-size="10" text-anchor="middle">IRQ (flat — 7 sources direct to Ibex fast interrupts)</text>
+
+      <!-- External Pins -->
+      <rect x="710" y="260" width="60" height="275" fill="none" stroke="#666" stroke-width="1" stroke-dasharray="4,2" rx="4"/>
+      <text x="740" y="252" fill="#666" text-anchor="middle" font-size="10" font-weight="600">PINS</text>
+      <text x="740" y="285" fill="#666" text-anchor="middle" font-size="9">TX/RX</text>
+      <text x="740" y="340" fill="#666" text-anchor="middle" font-size="9">IO[7:0]</text>
+      <text x="740" y="395" fill="#666" text-anchor="middle" font-size="9">—</text>
+      <text x="740" y="450" fill="#666" text-anchor="middle" font-size="9">SCL/SDA</text>
+      <text x="740" y="505" fill="#666" text-anchor="middle" font-size="9">SCK/CS/MOSI/MISO</text>
+      <line x1="680" y1="280" x2="710" y2="280" stroke="#666" stroke-width="1"/>
+      <line x1="680" y1="335" x2="710" y2="335" stroke="#666" stroke-width="1"/>
+      <line x1="680" y1="445" x2="710" y2="445" stroke="#666" stroke-width="1"/>
+      <line x1="680" y1="500" x2="710" y2="500" stroke="#666" stroke-width="1"/>
+
+      <!-- JTAG -->
+      <rect x="60" y="220" width="120" height="40" fill="#6a1b9a" rx="4"/>
+      <text x="120" y="245" fill="#fff" text-anchor="middle" font-weight="600" font-size="11">JTAG (Open)</text>
+      <line x1="120" y1="200" x2="120" y2="220" stroke="#333" stroke-width="1.5"/>
+      <text x="60" y="280" fill="#6a1b9a" font-size="9">TDI/TDO/TCK/TMS</text>
+
+      <!-- Arrow markers -->
+      <defs>
+        <marker id="arrowhead" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto">
+          <polygon points="0 0, 8 3, 0 6" fill="#333"/>
+        </marker>
+        <marker id="arrowred" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto">
+          <polygon points="0 0, 8 3, 0 6" fill="#c62828"/>
+        </marker>
+      </defs>
+    </svg>
+  </div>
+
+  <h2 id="feasibility">Feasibility</h2>
+
+  <div class="callout success">
+    <div class="callout-title">Proven Path</div>
+    PicoRV32 and VexRiscv have been successfully taped out on SkyWater 130nm and GF180MCU via OpenMPW and chipIgnite.
+    The Azadi SoC (Ibex-based) was submitted to OpenMPW-1. sv2v handles core Ibex SystemVerilog well.
+  </div>
+
+  <table>
+    <tr><th>Concern</th><th>Assessment</th><th>Mitigation</th></tr>
+    <tr>
+      <td>Area budget</td>
+      <td>~44 kGE logic + 8 KB DFFRAM (~5.8 mm²)</td>
+      <td>Fits within Caravel's 10 mm² user area (~29% margin)</td>
+    </tr>
+    <tr>
+      <td>Timing closure</td>
+      <td>20 MHz target (50 ns period)</td>
+      <td>Prior art achieves 12–25 MHz; conservative target</td>
+    </tr>
+    <tr>
+      <td>sv2v conversion</td>
+      <td>Ibex core converts cleanly</td>
+      <td>Assertions stripped; functionally equivalent</td>
+    </tr>
+    <tr>
+      <td>Memory macros</td>
+      <td>DFFRAM has gf180mcuD variant</td>
+      <td>8 KB validated; OpenRAM as fallback</td>
+    </tr>
+    <tr>
+      <td>Caravel integration</td>
+      <td>Wishbone native; needs mgmt SoC firmware</td>
+      <td>VexRiscv firmware configures IO muxes, releases reset</td>
+    </tr>
+    <tr>
+      <td>Open JTAG</td>
+      <td>No authentication — full debug access</td>
+      <td>Educational only; see <a href="appendix_security.html">Appendix C</a></td>
+    </tr>
+  </table>
+
+  <h2 id="streams">Documentation Streams</h2>
+
+  <table>
+    <tr><th>#</th><th>Stream</th><th>Key Tool</th><th>Output</th></tr>
+    <tr><td>—</td><td><a href="00_quick_start.html">Quick Start</a></td><td>Pre-built binary</td><td>"Hello World" in 5 min</td></tr>
+    <tr><td>0</td><td><a href="00_environment.html">Environment Setup</a></td><td>Dockerfile</td><td>All tools installed</td></tr>
+    <tr><td>1</td><td><a href="01_configuration.html">SoC Configuration</a></td><td>ibex-demo-system</td><td>Configured RTL</td></tr>
+    <tr><td>2</td><td><a href="02_sv_conversion.html">SV → Verilog</a></td><td>sv2v</td><td>Pure Verilog netlist</td></tr>
+    <tr><td>3</td><td><a href="03_memory_subsystem.html">Memory Subsystem</a></td><td>DFFRAM</td><td>8 KB SRAM macro</td></tr>
+    <tr><td>4</td><td><a href="04_simulation.html">Simulation</a></td><td>Verilator + Icarus</td><td>Passing tests</td></tr>
+    <tr><td>5</td><td><a href="05_fpga_validation.html">FPGA Validation</a></td><td>Vivado (Arty A7)</td><td>Working hardware</td></tr>
+    <tr><td>6</td><td><a href="06_synthesis.html">Synthesis</a></td><td>Yosys (OpenLane 2)</td><td>Gate-level netlist</td></tr>
+    <tr><td>7</td><td><a href="07_pnr.html">Place &amp; Route</a></td><td>OpenROAD</td><td>GDSII layout</td></tr>
+    <tr><td>8</td><td><a href="08_gls.html">Gate-Level Sim</a></td><td>Icarus + SDF</td><td>Timing-annotated pass</td></tr>
+    <tr><td>9</td><td><a href="09_tapeout.html">Tapeout</a></td><td>Efabless shuttle</td><td>Fabricated chip</td></tr>
+  </table>
+
+  <h2 id="golden-path">Golden Path Tool Chain</h2>
+
+  <table>
+    <tr><th>Stage</th><th>Tool</th><th>Why</th></tr>
+    <tr><td>RTL Source</td><td><code>ibex-demo-system</code> (SystemVerilog)</td><td>Proven minimal Ibex SoC</td></tr>
+    <tr><td>SV → Verilog</td><td><code>sv2v</code></td><td>Handles Ibex core well</td></tr>
+    <tr><td>Simulation</td><td>Verilator + Icarus Verilog</td><td>Fast + cross-validation</td></tr>
+    <tr><td>FPGA</td><td>Vivado WebPACK (Arty A7-35T)</td><td>Official ibex-demo-system target</td></tr>
+    <tr><td>Synthesis</td><td>Yosys (via OpenLane 2)</td><td>Open-source, proven</td></tr>
+    <tr><td>PDK</td><td>GF180MCU (180 nm)</td><td>Better memory/cell support</td></tr>
+    <tr><td>P&amp;R</td><td>OpenROAD (via OpenLane 2)</td><td>600+ tapeouts</td></tr>
+    <tr><td>Memory</td><td>DFFRAM (gf180mcuD)</td><td>8 KB fits Caravel area</td></tr>
+    <tr><td>Tapeout</td><td>GF180MCU shuttle (Efabless)</td><td>Active program</td></tr>
+  </table>
+
+  <h2 id="prior-art">Prior Art</h2>
+  <ul>
+    <li><strong>Azadi SoC</strong> — Ibex-based, submitted to OpenMPW-1 on SkyWater 130nm</li>
+    <li><strong>PicoRV32</strong> — Multiple successful tapeouts on SkyWater 130nm</li>
+    <li><strong>VexRiscv</strong> — Proven on SkyWater 130nm and GF180MCU via chipIgnite</li>
+    <li><strong>DFFRAM</strong> — Memory compiler with gf180mcuD variant, used in shuttle tapeouts</li>
+    <li><strong>Caravel</strong> — Efabless harness with 600+ successful tapeouts</li>
+  </ul>
+
+  <div class="callout warning">
+    <div class="callout-title">Security Notice</div>
+    This design has <strong>zero security hardening</strong>: open JTAG, no PMP, no secure boot.
+    It is suitable for <strong>educational and prototyping purposes only</strong>.
+    Do not use in any production or safety-critical application.
+    See <a href="appendix_security.html">Appendix C: Security Implications</a> for details.
+  </div>
+
+  <div class="nav-buttons">
+    <span></span>
+    <a href="00_quick_start.html" class="nav-btn">Next: Quick Start &rarr;</a>
+  </div>
+</main>
+
+<aside class="toc">
+  <div class="toc-title">On This Page</div>
+  <ul>
+    <li><a href="#what">What This Guide Covers</a></li>
+    <li><a href="#block-diagram">Block Diagram</a></li>
+    <li><a href="#feasibility">Feasibility</a></li>
+    <li><a href="#streams">Documentation Streams</a></li>
+    <li><a href="#golden-path">Golden Path Tool Chain</a></li>
+    <li><a href="#prior-art">Prior Art</a></li>
+  </ul>
+</aside>
+
+<footer class="footer">
+  Minimal Ibex SoC Documentation &mdash; Educational Reference &mdash; Not for Production Use
+</footer>
+
+</body>
+</html>

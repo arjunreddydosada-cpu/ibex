@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Appendix A: IP Map — Minimal Ibex SoC</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="prod-banner">
+  NOT FOR PRODUCTION — This is an educational reference design with no security hardening. See <a href="appendix_security.html" style="color:#fff;text-decoration:underline;">Security Implications</a>.
+</div>
+
+<button class="mobile-menu-btn" onclick="document.querySelector('.sidebar').classList.toggle('open')">&#9776;</button>
+
+<aside class="sidebar">
+  <div class="logo">Ibex → Silicon</div>
+  <nav><ul>
+    <li><a href="index.html">Overview</a></li>
+    <li class="section-label">Getting Started</li>
+    <li><a href="00_quick_start.html">Quick Start</a></li>
+    <li><a href="00_environment.html">Environment Setup</a></li>
+    <li class="section-label">Build Streams</li>
+    <li><a href="01_configuration.html">1. SoC Configuration</a></li>
+    <li><a href="02_sv_conversion.html">2. SV → Verilog</a></li>
+    <li><a href="03_memory_subsystem.html">3. Memory Subsystem</a></li>
+    <li><a href="04_simulation.html">4. Simulation</a></li>
+    <li><a href="05_fpga_validation.html">5. FPGA Validation</a></li>
+    <li><a href="06_synthesis.html">6. Synthesis</a></li>
+    <li><a href="07_pnr.html">7. Place &amp; Route</a></li>
+    <li><a href="08_gls.html">8. Gate-Level Sim</a></li>
+    <li><a href="09_tapeout.html">9. Tapeout</a></li>
+    <li class="section-label">Appendices</li>
+    <li><a href="appendix_ip_map.html" class="active">A. IP Map</a></li>
+    <li><a href="appendix_alternatives.html">B. Alternatives</a></li>
+    <li><a href="appendix_security.html">C. Security</a></li>
+  </ul></nav>
+</aside>
+
+<main class="content">
+  <h1>Appendix A: OpenTitan IP Map</h1>
+  <p class="subtitle">Full Earl Grey IP inventory — what's included, excluded, and why</p>
+
+  <h2 id="included">Included IPs</h2>
+
+  <table>
+    <tr><th>IP Block</th><th>Source</th><th>Est. Gates</th><th>Notes</th></tr>
+    <tr><td>Ibex Core</td><td>ibex-demo-system</td><td class="gate-count">~25,000</td><td>RV32IMC, 2-stage, no security features</td></tr>
+    <tr><td>Debug Module (JTAG)</td><td>PULP RISC-V Debug</td><td class="gate-count">~3,000</td><td>RISC-V debug spec 0.13</td></tr>
+    <tr><td>UART</td><td>ibex-demo-system</td><td class="gate-count">~1,500</td><td>Simple UART with TX/RX FIFO</td></tr>
+    <tr><td>GPIO</td><td>ibex-demo-system</td><td class="gate-count">~300</td><td>8-bit, input/output/direction</td></tr>
+    <tr><td>RV Timer</td><td>ibex-demo-system</td><td class="gate-count">~800</td><td>RISC-V mtime/mtimecmp</td></tr>
+    <tr><td>SPI Flash XIP</td><td>Custom (simple)</td><td class="gate-count">~1,500</td><td>Read-only, single-bit SPI</td></tr>
+    <tr><td>I2C Controller</td><td>Custom / OpenTitan-derived</td><td class="gate-count">~3,000</td><td>Standard I2C master</td></tr>
+    <tr><td>SPI Host Controller</td><td>Custom / OpenTitan-derived</td><td class="gate-count">~3,000</td><td>General-purpose SPI master</td></tr>
+    <tr><td>SRAM Controller</td><td>Custom</td><td class="gate-count">~2,000</td><td>Byte-write, bus error, optional ECC</td></tr>
+    <tr><td>OBI-to-WB Bridge</td><td>Custom</td><td class="gate-count">~500</td><td>OBI → Wishbone B4</td></tr>
+    <tr><td>Bus Interconnect</td><td>Custom</td><td class="gate-count">~1,500</td><td>Address decoder + mux (expanded)</td></tr>
+    <tr><td>Boot ROM</td><td>Synthesized</td><td class="gate-count">~2,000</td><td>4 KB, read-only</td></tr>
+    <tr><td><strong>Total Logic</strong></td><td></td><td class="gate-count"><strong>~44,100</strong></td><td></td></tr>
+    <tr><td>DFFRAM (8 KB)</td><td>DFFRAM project</td><td>~1.8 mm²</td><td>Standard-cell SRAM macro</td></tr>
+  </table>
+
+  <h2 id="excluded">Excluded IPs (OpenTitan Earl Grey)</h2>
+
+  <h3 id="security-ips">Security IPs</h3>
+
+  <table>
+    <tr><th>IP Block</th><th>Earl Grey Gates</th><th>Why Excluded</th><th>User Impact</th></tr>
+    <tr><td>AES Accelerator</td><td class="gate-count">~50,000</td><td>Massive area; security IP</td><td>No hardware encryption</td></tr>
+    <tr><td>HMAC / SHA-256</td><td class="gate-count">~30,000</td><td>Security IP</td><td>No hardware hashing</td></tr>
+    <tr><td>KMAC</td><td class="gate-count">~40,000</td><td>Security IP</td><td>No Keccak/SHA-3</td></tr>
+    <tr><td>OTBN (Big Number)</td><td class="gate-count">~100,000</td><td>Largest IP; asymmetric crypto</td><td>No hardware RSA/ECC</td></tr>
+    <tr><td>Key Manager</td><td class="gate-count">~15,000</td><td>Depends on OTP + lifecycle</td><td>No key derivation hierarchy</td></tr>
+    <tr><td>ROM Controller</td><td class="gate-count">~5,000</td><td>Integrity checking; depends on KMAC</td><td>No ROM integrity verification</td></tr>
+    <tr><td>SRAM Controller</td><td class="gate-count">~2,000</td><td>Included (simplified — no scrambling, byte-write + bus error only)</td><td>No SRAM scrambling; bus error on unmapped access</td></tr>
+    <tr><td>Lifecycle Controller</td><td class="gate-count">~8,000</td><td>Depends on OTP</td><td>No device lifecycle management</td></tr>
+    <tr><td>Alert Handler</td><td class="gate-count">~10,000</td><td>Security monitoring</td><td>No tamper detection</td></tr>
+    <tr><td>Entropy Source</td><td class="gate-count">~8,000</td><td>Analog ring oscillator</td><td>No hardware RNG</td></tr>
+    <tr><td>CSRNG</td><td class="gate-count">~6,000</td><td>Depends on entropy source</td><td>No cryptographic RNG</td></tr>
+    <tr><td>EDN</td><td class="gate-count">~4,000</td><td>Depends on CSRNG</td><td>No entropy distribution</td></tr>
+  </table>
+
+  <h3 id="analog-ips">Analog / Process-Dependent IPs</h3>
+
+  <table>
+    <tr><th>IP Block</th><th>Why Excluded</th><th>User Impact</th></tr>
+    <tr><td>OTP Controller</td><td>No OTP fuses in GF180MCU open PDK</td><td>No one-time-programmable storage, no device-unique identity</td></tr>
+    <tr><td>Embedded Flash (eFlash)</td><td>No embedded flash in GF180MCU</td><td>Replaced by SPI Flash XIP</td></tr>
+    <tr><td>Flash Controller</td><td>Depends on eFlash</td><td>No on-chip non-volatile storage</td></tr>
+    <tr><td>ADC Controller</td><td>Analog IP; not in standard cells</td><td>No analog-to-digital conversion</td></tr>
+    <tr><td>Analog Sensor</td><td>Analog IP</td><td>No voltage/temperature monitoring</td></tr>
+    <tr><td>PLL / Clock Manager</td><td>Analog IP; complex clocking</td><td>Single clock domain from Caravel</td></tr>
+  </table>
+
+  <h3 id="infrastructure-ips">Infrastructure IPs (Removed for Simplicity)</h3>
+
+  <table>
+    <tr><th>IP Block</th><th>Earl Grey Gates</th><th>Why Excluded</th><th>User Impact</th></tr>
+    <tr><td>rv_plic</td><td class="gate-count">~5,000</td><td>Overkill for 3–4 interrupts</td><td>Flat interrupts instead (adequate)</td></tr>
+    <tr><td>TL-UL Crossbar (xbar)</td><td class="gate-count">~8,000</td><td>TL-UL bus not needed; Wishbone used</td><td>Simple Wishbone mux instead</td></tr>
+    <tr><td>Power Manager</td><td class="gate-count">~5,000</td><td>Complex multi-domain power</td><td>Single power domain</td></tr>
+    <tr><td>Reset Manager</td><td class="gate-count">~3,000</td><td>Multi-domain reset</td><td>Single synchronous reset</td></tr>
+    <tr><td>Clock Manager</td><td class="gate-count">~4,000</td><td>Multi-clock management</td><td>Single clock from Caravel</td></tr>
+    <tr><td>Pinmux</td><td class="gate-count">~5,000</td><td>Complex pin multiplexing</td><td>Fixed pin assignment</td></tr>
+    <tr><td>USBDEV</td><td class="gate-count">~15,000</td><td>USB requires PHY; large area</td><td>No USB</td></tr>
+    <tr><td>I2C</td><td class="gate-count">~3,000</td><td>Included (simplified, I2C master only)</td><td>Sensor/peripheral communication</td></tr>
+    <tr><td>SPI Host</td><td class="gate-count">~3,000</td><td>Included (simplified, single-CS master)</td><td>General-purpose SPI master</td></tr>
+    <tr><td>SPI Device</td><td class="gate-count">~5,000</td><td>SPI slave mode not needed</td><td>No SPI slave</td></tr>
+  </table>
+
+  <h2 id="dependency">Dependency Chains</h2>
+
+  <p>Many OpenTitan IPs have cascading dependencies. Removing one IP requires removing others:</p>
+
+<pre>AES ← Key Manager ← OTP Controller ← eFlash
+                   ← Lifecycle Controller ← OTP Controller
+HMAC ← Key Manager
+ROM Controller ← KMAC ← Key Manager
+SRAM Controller (OpenTitan) ← KMAC  [Our simplified SRAM Controller has no KMAC dependency]
+CSRNG ← Entropy Source (analog)
+EDN ← CSRNG
+Alert Handler ← all security IPs (produces alerts)</pre>
+
+  <div class="callout info">
+    <div class="callout-title">Why Not Keep Just One Security IP?</div>
+    Each security IP depends on 2–5 others. The "dependency diamond" means you can't keep one
+    without pulling in its entire chain. The minimum viable security subset would be
+    ~50 kGE — exceeding our entire logic budget. Security is all-or-nothing in OpenTitan.
+  </div>
+
+  <h2 id="comparison">Gate Count Comparison</h2>
+
+  <table>
+    <tr><th>Configuration</th><th>Gate Count</th><th>Fits Caravel?</th></tr>
+    <tr><td>Earl Grey (full OpenTitan)</td><td class="gate-count">~500,000+</td><td>No (50x too large)</td></tr>
+    <tr><td>Earl Grey minus crypto</td><td class="gate-count">~200,000</td><td>No (20x too large)</td></tr>
+    <tr><td>Ibex + TL-UL + full peripherals</td><td class="gate-count">~80,000</td><td>Tight</td></tr>
+    <tr><td><strong>This design (minimal + I2C/SPI)</strong></td><td class="gate-count"><strong>~44,000</strong></td><td><strong>Yes (~29% margin)</strong></td></tr>
+    <tr><td>Ibex core alone</td><td class="gate-count">~25,000</td><td>Yes</td></tr>
+  </table>
+
+  <div class="nav-buttons">
+    <a href="09_tapeout.html" class="nav-btn">&larr; Tapeout</a>
+    <a href="appendix_alternatives.html" class="nav-btn">Next: Appendix B &rarr;</a>
+  </div>
+</main>
+
+<aside class="toc">
+  <div class="toc-title">On This Page</div>
+  <ul>
+    <li><a href="#included">Included IPs</a></li>
+    <li><a href="#excluded">Excluded IPs</a>
+      <ul>
+        <li><a href="#security-ips">Security</a></li>
+        <li><a href="#analog-ips">Analog</a></li>
+        <li><a href="#infrastructure-ips">Infrastructure</a></li>
+      </ul>
+    </li>
+    <li><a href="#dependency">Dependency Chains</a></li>
+    <li><a href="#comparison">Gate Count Comparison</a></li>
+  </ul>
+</aside>
+
+<footer class="footer">
+  Minimal Ibex SoC Documentation &mdash; Educational Reference &mdash; Not for Production Use
+</footer>
+
+</body>
+</html>

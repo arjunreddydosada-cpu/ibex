@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Stream 9: Tapeout — Minimal Ibex SoC</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="prod-banner">
+  NOT FOR PRODUCTION — This is an educational reference design with no security hardening. See <a href="appendix_security.html" style="color:#fff;text-decoration:underline;">Security Implications</a>.
+</div>
+
+<button class="mobile-menu-btn" onclick="document.querySelector('.sidebar').classList.toggle('open')">&#9776;</button>
+
+<aside class="sidebar">
+  <div class="logo">Ibex → Silicon</div>
+  <nav><ul>
+    <li><a href="index.html">Overview</a></li>
+    <li class="section-label">Getting Started</li>
+    <li><a href="00_quick_start.html">Quick Start</a></li>
+    <li><a href="00_environment.html">Environment Setup</a></li>
+    <li class="section-label">Build Streams</li>
+    <li><a href="01_configuration.html">1. SoC Configuration</a></li>
+    <li><a href="02_sv_conversion.html">2. SV → Verilog</a></li>
+    <li><a href="03_memory_subsystem.html">3. Memory Subsystem</a></li>
+    <li><a href="04_simulation.html">4. Simulation</a></li>
+    <li><a href="05_fpga_validation.html">5. FPGA Validation</a></li>
+    <li><a href="06_synthesis.html">6. Synthesis</a></li>
+    <li><a href="07_pnr.html">7. Place &amp; Route</a></li>
+    <li><a href="08_gls.html">8. Gate-Level Sim</a></li>
+    <li><a href="09_tapeout.html" class="active">9. Tapeout</a></li>
+    <li class="section-label">Appendices</li>
+    <li><a href="appendix_ip_map.html">A. IP Map</a></li>
+    <li><a href="appendix_alternatives.html">B. Alternatives</a></li>
+    <li><a href="appendix_security.html">C. Security</a></li>
+  </ul></nav>
+</aside>
+
+<main class="content">
+  <h1>Stream 9: Tapeout</h1>
+  <p class="subtitle">GF180MCU shuttle submission via Efabless Caravel</p>
+
+  <div class="callout blocker">
+    <div class="callout-title">Security Warning — ASIC</div>
+    Unlike FPGA, an ASIC cannot be reflashed. The open JTAG port and lack of PMP are
+    <strong>permanently baked into silicon</strong>. This chip provides zero security guarantees.
+    See <a href="appendix_security.html">Appendix C</a> before submitting.
+  </div>
+
+  <h2 id="shuttle">GF180MCU Shuttle Program</h2>
+
+  <p>Efabless operates the <a href="https://efabless.com">chipIgnite / OpenMPW</a> shuttle program
+     for GF180MCU 180nm fabrication. The program provides:</p>
+
+  <ul>
+    <li><strong>Caravel harness</strong> — pre-built pad ring, management SoC (VexRiscv), power distribution</li>
+    <li><strong>User area</strong> — ~10.27 mm² (2920 &times; 3520 &micro;m) for your design</li>
+    <li><strong>300 packaged chips</strong> returned (QFN-64 package, typical)</li>
+    <li><strong>Precheck</strong> — automated DRC/LVS/timing verification before submission</li>
+  </ul>
+
+  <h2 id="caravel-setup">Caravel User Project Setup</h2>
+
+<pre># Clone the Caravel user project template
+git clone https://github.com/efabless/caravel_user_project.git
+cd caravel_user_project
+
+# Set up environment
+export PDK_ROOT=$HOME/pdk
+export PDK=gf180mcuD
+export CARAVEL_ROOT=$(pwd)/caravel
+
+# Install Caravel (downloads harness)
+make install
+
+# Install precheck
+make install_precheck</pre>
+
+  <h3 id="integrate">Integrate Ibex SoC</h3>
+
+<pre># Copy your design files
+cp runs/RUN_latest/final/gds/ibex_demo_system.gds gds/user_project_wrapper.gds
+cp runs/RUN_latest/final/nl/ibex_demo_system.v verilog/gl/user_project_wrapper.v
+cp runs/RUN_latest/final/lef/ibex_demo_system.lef lef/user_project_wrapper.lef
+cp runs/RUN_latest/final/spef/ibex_demo_system.spef spef/user_project_wrapper.spef
+
+# Copy management SoC firmware
+cp caravel_mgmt_firmware.c verilog/dv/firmware/</pre>
+
+  <h3 id="wrapper">User Project Wrapper</h3>
+
+  <p>The Caravel wrapper connects your design to the harness:</p>
+
+<pre>module user_project_wrapper #(
+  parameter BITS = 32
+)(
+`ifdef USE_POWER_PINS
+  inout vccd1,    // User area 1 1.8V power
+  inout vssd1,    // User area 1 digital ground
+  inout vccd2,    // User area 2 1.8V power (unused)
+  inout vssd2,    // User area 2 digital ground (unused)
+  inout vdda1,    // User area 1 3.3V power (unused)
+  inout vssa1,    // User area 1 analog ground (unused)
+  inout vdda2,    // User area 2 3.3V power (unused)
+  inout vssa2,    // User area 2 analog ground (unused)
+`endif
+
+  // Wishbone from management SoC
+  input         wb_clk_i,
+  input         wb_rst_i,
+  input         wbs_stb_i,
+  input         wbs_cyc_i,
+  input         wbs_we_i,
+  input  [3:0]  wbs_sel_i,
+  input  [31:0] wbs_dat_i,
+  input  [31:0] wbs_adr_i,
+  output        wbs_ack_o,
+  output [31:0] wbs_dat_o,
+
+  // Logic Analyzer
+  input  [31:0] la_data_in,
+  output [31:0] la_data_out,
+  input  [31:0] la_oenb,
+
+  // IO Pads
+  input  [37:0] io_in,
+  output [37:0] io_out,
+  output [37:0] io_oeb,    // Output enable (active low)
+
+  // User maskable interrupt signals
+  output [2:0]  user_irq,
+
+  // Analog (unused)
+  inout  [28:0] analog_io,
+
+  // Independent clock (optional)
+  input         user_clock2
+);
+
+  // Instantiate Ibex SoC
+  ibex_demo_system u_ibex_soc (
+`ifdef USE_POWER_PINS
+    .vccd1  (vccd1),
+    .vssd1  (vssd1),
+`endif
+    .clk_sys_i   (wb_clk_i),
+    .rst_sys_ni  (~wb_rst_i),   // Caravel rst is active-high
+
+    // UART
+    .uart_tx_o   (io_out[0]),
+    .uart_rx_i   (io_in[1]),
+
+    // JTAG
+    .jtag_tck_i  (io_in[2]),
+    .jtag_tms_i  (io_in[3]),
+    .jtag_tdi_i  (io_in[4]),
+    .jtag_tdo_o  (io_out[5]),
+    .jtag_trst_ni(io_in[6]),
+
+    // GPIO
+    .gpio_i      (io_in[13:7]),
+    .gpio_o      (io_out[13:7]),
+    .gpio_oe_o   (), // unused for now
+
+    // SPI Flash
+    .spi_sck_o   (io_out[14]),
+    .spi_csn_o   (io_out[15]),
+    .spi_mosi_o  (io_out[16]),
+    .spi_miso_i  (io_in[17]),
+
+    // I2C (bidirectional, open-drain)
+    .i2c_scl_o   (io_out[18]),
+    .i2c_scl_i   (io_in[18]),
+    .i2c_scl_oe_o(),             // drives io_oeb[18]
+    .i2c_sda_o   (io_out[19]),
+    .i2c_sda_i   (io_in[19]),
+    .i2c_sda_oe_o(),             // drives io_oeb[19]
+
+    // SPI Host (general-purpose)
+    .spih_sck_o  (io_out[20]),
+    .spih_csn_o  (io_out[21]),
+    .spih_mosi_o (io_out[22]),
+    .spih_miso_i (io_in[23])
+  );
+
+  // Output enables (active low: 0 = output, 1 = input)
+  assign io_oeb[0]     = 1'b0;   // UART TX — output
+  assign io_oeb[1]     = 1'b1;   // UART RX — input
+  assign io_oeb[2]     = 1'b1;   // JTAG TCK — input
+  assign io_oeb[3]     = 1'b1;   // JTAG TMS — input
+  assign io_oeb[4]     = 1'b1;   // JTAG TDI — input
+  assign io_oeb[5]     = 1'b0;   // JTAG TDO — output
+  assign io_oeb[6]     = 1'b1;   // JTAG TRST — input
+  assign io_oeb[13:7]  = 7'h7f;  // GPIO — configurable (default input)
+  assign io_oeb[14]    = 1'b0;   // SPI SCK — output
+  assign io_oeb[15]    = 1'b0;   // SPI CSn — output
+  assign io_oeb[16]    = 1'b0;   // SPI MOSI — output
+  assign io_oeb[17]    = 1'b1;   // SPI MISO — input
+  assign io_oeb[18]    = 1'b0;   // I2C SCL — bidirectional (open-drain output)
+  assign io_oeb[19]    = 1'b0;   // I2C SDA — bidirectional (open-drain output)
+  assign io_oeb[20]    = 1'b0;   // SPI Host SCK — output
+  assign io_oeb[21]    = 1'b0;   // SPI Host CSn — output
+  assign io_oeb[22]    = 1'b0;   // SPI Host MOSI — output
+  assign io_oeb[23]    = 1'b1;   // SPI Host MISO — input
+  assign io_oeb[37:24] = {14{1'b1}}; // Unused — input
+
+  // Unused outputs
+  assign io_out[37:24] = 14'b0;
+  assign wbs_ack_o = 1'b0;       // No WB slave for now
+  assign wbs_dat_o = 32'b0;
+  assign la_data_out = 32'b0;
+  assign user_irq = 3'b0;
+
+endmodule</pre>
+
+  <h2 id="precheck">Running Precheck</h2>
+
+<pre># Efabless precheck validates:
+# 1. GDSII matches expected dimensions
+# 2. DRC passes (Magic + KLayout)
+# 3. LVS passes (Netgen)
+# 4. Pin names match Caravel interface
+# 5. Power pins connected (vccd1, vssd1)
+
+make precheck DESIGN=user_project_wrapper PDK=gf180mcuD
+
+# Expected: "Precheck PASSED"</pre>
+
+  <h2 id="submission">Submission</h2>
+
+  <ol>
+    <li>Push your <code>caravel_user_project</code> fork to GitHub</li>
+    <li>Go to <a href="https://efabless.com">efabless.com</a></li>
+    <li>Create a new project, link your GitHub repo</li>
+    <li>Select <strong>GF180MCU</strong> shuttle</li>
+    <li>Run the remote precheck (automated)</li>
+    <li>Submit when precheck passes</li>
+  </ol>
+
+  <div class="callout info">
+    <div class="callout-title">Timeline</div>
+    Shuttle schedules vary. Typical: submission → ~3–6 months → packaged chips returned.
+    Check <a href="https://efabless.com">efabless.com</a> for the current shuttle schedule.
+  </div>
+
+  <h2 id="post-fab">Post-Fabrication Test Plan</h2>
+
+  <h3 id="test-setup">Required Equipment</h3>
+  <ul>
+    <li>QFN-64 breakout board or socket</li>
+    <li>1.8V power supply (for digital core)</li>
+    <li>USB-UART adapter (FTDI or CP2102)</li>
+    <li>JTAG adapter (Olimex ARM-USB-TINY-H or similar)</li>
+    <li>Logic analyzer (optional, for debug)</li>
+    <li>SPI NOR flash (W25Q128 or similar)</li>
+    <li>I2C device for testing (e.g., AT24C02 EEPROM or BME280 sensor)</li>
+    <li>SPI device for testing (e.g., W25Q16 flash or MAX31855 thermocouple)</li>
+  </ul>
+
+  <h3 id="test-sequence">Test Sequence</h3>
+
+  <table>
+    <tr><th>#</th><th>Test</th><th>Pass Criteria</th></tr>
+    <tr><td>1</td><td>Power-on current</td><td>Quiescent current &lt; 50 mA at 1.8V</td></tr>
+    <tr><td>2</td><td>Management SoC boot</td><td>GPIO pin toggles (mgmt firmware heartbeat)</td></tr>
+    <tr><td>3</td><td>UART output</td><td>"Hello World" at 115200 baud</td></tr>
+    <tr><td>4</td><td>JTAG connectivity</td><td>OpenOCD detects Ibex debug module</td></tr>
+    <tr><td>5</td><td>Memory read/write</td><td>JTAG writes to SRAM, reads back correct data</td></tr>
+    <tr><td>6</td><td>GPIO toggle</td><td>LED blink pattern matches firmware</td></tr>
+    <tr><td>7</td><td>Timer interrupt</td><td>Periodic interrupt at expected rate</td></tr>
+    <tr><td>8</td><td>SPI flash boot</td><td>Firmware loaded from external flash, executes</td></tr>
+    <tr><td>9</td><td>I2C scan</td><td>Firmware detects I2C device on SCL/SDA pins</td></tr>
+    <tr><td>10</td><td>I2C read/write</td><td>Read/write EEPROM or sensor register over I2C</td></tr>
+    <tr><td>11</td><td>SPI Host transfer</td><td>SPI Host reads device ID from attached SPI peripheral</td></tr>
+    <tr><td>12</td><td>SRAM persistence across reset</td><td>Data retained through warm reset</td></tr>
+    <tr><td>13</td><td>Bus error on unmapped address</td><td>CPU traps correctly (SRAM Controller returns error)</td></tr>
+    <tr><td>14</td><td>Frequency sweep</td><td>Determine max operational frequency</td></tr>
+  </table>
+
+  <div class="callout warning">
+    <div class="callout-title">Post-Fab Reality</div>
+    Not all chips will work. Typical yield for open-source shuttle projects: 60–90%.
+    The management SoC (VexRiscv) boots first — if test #2 fails, the chip is likely dead.
+    If test #2 passes but #3 fails, the issue is in your user area design.
+  </div>
+
+  <div class="nav-buttons">
+    <a href="08_gls.html" class="nav-btn">&larr; Gate-Level Sim</a>
+    <a href="appendix_ip_map.html" class="nav-btn">Next: Appendix A &rarr;</a>
+  </div>
+</main>
+
+<aside class="toc">
+  <div class="toc-title">On This Page</div>
+  <ul>
+    <li><a href="#shuttle">Shuttle Program</a></li>
+    <li><a href="#caravel-setup">Caravel Setup</a></li>
+    <li><a href="#wrapper">Project Wrapper</a></li>
+    <li><a href="#precheck">Running Precheck</a></li>
+    <li><a href="#submission">Submission</a></li>
+    <li><a href="#post-fab">Post-Fab Test Plan</a></li>
+  </ul>
+</aside>
+
+<footer class="footer">
+  Minimal Ibex SoC Documentation &mdash; Educational Reference &mdash; Not for Production Use
+</footer>
+
+</body>
+</html>

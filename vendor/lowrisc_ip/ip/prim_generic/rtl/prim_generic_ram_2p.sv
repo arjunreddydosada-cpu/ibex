@@ -86,6 +86,8 @@ module prim_generic_ram_2p import prim_ram_2p_pkg::*; #(
       end
     end
   end
+  
+  
 
   always @(posedge clk_b_i) begin
     if (b_req_i) begin

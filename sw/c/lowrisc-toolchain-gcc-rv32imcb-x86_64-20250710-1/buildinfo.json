@@ -1,0 +1,11 @@
+{
+  "toolchain_config": "lowrisc-toolchain-gcc-rv32imcb",
+  "kind": "gcc-only",
+  "version": "20250710-1",
+  "gcc_version": "riscv32-unknown-elf-gcc (crosstool-NG 1.26.0_rc1) 10.2.0",
+  "crosstool-ng_version": "This is crosstool-NG version 1.26.0_rc1",
+  "crosstool-ng_url": "https://github.com/crosstool-ng/crosstool-ng.git",
+  "crosstool-ng_git": "5a09578b6798f426b62d97b2ece1ba5e7b82990b",
+  "build_date": "Thu Jul 10 09:45:16 UTC 2025",
+  "build_host": "0acf1c6d4870"
+}

@@ -1,0 +1,36 @@
+1. Tell me about yourself.
+2. In your resume clause 36 is there , what is that .
+3. why Serdes is used?
+4. what is polymorphism?
+5. inheritance
+6. how do you avoid race condition in SV?
+7. Input skew and output skew.
+8. Metastability
+9. Setup and hold time
+10.`define and param
+11. difference between task and function.
+12. pass by value and pass by reference.
+13. local, private, protected.
+14. SV by default is ___
+15. UVM test flow
+16. How test cases are run using command line.
+17. write a constraint to generate numbers between [10:15],[20:30]
+18. Why assertions are required?
+19. Write an assertion to check if signal a is high b will be high for 5 clock cycles and onwards.
+20. write coverage for variables between 10 to 15.
+21. Write a constraint to generate unique numbers.
+22. Dynamic array 
+23. Packed and unpacked array.
+24. difference between bit and byte, int and integer.
+25. When will you say that you are done with the verification.
+26. upcasting ,down casting
+27. Virtual class
+28. objects and components difference. Which one requires more memory.
+29. Tell about UVM phases
+30. interface, virtual interface
+31. UVM config_db
+32. call-backs how did you implement
+33. How did you integrate VIP with your environment.
+34.Suppose my functional coverage is 100% and code coverage 85% , what will you do.
+
+

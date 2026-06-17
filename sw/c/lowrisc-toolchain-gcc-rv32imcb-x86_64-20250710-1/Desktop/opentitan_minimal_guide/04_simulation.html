@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Stream 4: Simulation — Minimal Ibex SoC</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="prod-banner">
+  NOT FOR PRODUCTION — This is an educational reference design with no security hardening. See <a href="appendix_security.html" style="color:#fff;text-decoration:underline;">Security Implications</a>.
+</div>
+
+<button class="mobile-menu-btn" onclick="document.querySelector('.sidebar').classList.toggle('open')">&#9776;</button>
+
+<aside class="sidebar">
+  <div class="logo">Ibex → Silicon</div>
+  <nav><ul>
+    <li><a href="index.html">Overview</a></li>
+    <li class="section-label">Getting Started</li>
+    <li><a href="00_quick_start.html">Quick Start</a></li>
+    <li><a href="00_environment.html">Environment Setup</a></li>
+    <li class="section-label">Build Streams</li>
+    <li><a href="01_configuration.html">1. SoC Configuration</a></li>
+    <li><a href="02_sv_conversion.html">2. SV → Verilog</a></li>
+    <li><a href="03_memory_subsystem.html">3. Memory Subsystem</a></li>
+    <li><a href="04_simulation.html" class="active">4. Simulation</a></li>
+    <li><a href="05_fpga_validation.html">5. FPGA Validation</a></li>
+    <li><a href="06_synthesis.html">6. Synthesis</a></li>
+    <li><a href="07_pnr.html">7. Place &amp; Route</a></li>
+    <li><a href="08_gls.html">8. Gate-Level Sim</a></li>
+    <li><a href="09_tapeout.html">9. Tapeout</a></li>
+    <li class="section-label">Appendices</li>
+    <li><a href="appendix_ip_map.html">A. IP Map</a></li>
+    <li><a href="appendix_alternatives.html">B. Alternatives</a></li>
+    <li><a href="appendix_security.html">C. Security</a></li>
+  </ul></nav>
+</aside>
+
+<main class="content">
+  <h1>Stream 4: RTL Simulation</h1>
+  <p class="subtitle">Verify the SoC using Verilator and Icarus Verilog before FPGA or ASIC</p>
+
+  <div class="callout info">
+    <div class="callout-title">Simulation Before Hardware</div>
+    Simulation comes <em>before</em> FPGA validation. Catch bugs in minutes, not hours. Use Verilator
+    for fast iteration and Icarus Verilog for cross-validation.
+  </div>
+
+  <h2 id="strategy">Simulation Strategy</h2>
+
+  <table>
+    <tr><th>Simulator</th><th>Speed</th><th>Best For</th><th>Input Format</th></tr>
+    <tr><td>Verilator</td><td>10–100x faster</td><td>Rapid iteration, waveforms</td><td>SystemVerilog or Verilog</td></tr>
+    <tr><td>Icarus Verilog</td><td>1x (reference)</td><td>Cross-validation, GLS</td><td>Verilog only (use sv2v output)</td></tr>
+  </table>
+
+  <h2 id="verilator">Verilator Simulation</h2>
+
+  <h3 id="verilator-build">Building the Simulation Model</h3>
+
+<pre># From ibex-demo-system root
+fusesoc --cores-root=. run --target=sim --tool=verilator \
+  --setup --build lowrisc:ibex:demo_system
+
+# Binary location:
+# build/lowrisc_ibex_demo_system_0/sim-verilator/Vibex_demo_system</pre>
+
+  <h3 id="test-hello">Test 1: Hello World Boot</h3>
+
+<pre># Build firmware
+make -C sw
+
+# Run simulation
+./build/lowrisc_ibex_demo_system_0/sim-verilator/Vibex_demo_system \
+  --meminit=ram,sw/build/demo/hello_world/demo \
+  --trace
+
+# Expected: "Hello World!" on simulated UART
+# Trace: sim.fst (open with GTKWave)</pre>
+
+  <div class="callout success">
+    <div class="callout-title">Pass Criteria</div>
+    UART output matches expected string. CPU executes through boot → main → UART print → halt.
+    No X-propagation in data path.
+  </div>
+
+  <h3 id="test-isa">Test 2: RISC-V ISA Compliance</h3>
+
+  <p>Run the <a href="https://github.com/riscv-non-isa/riscv-arch-test">riscv-arch-test</a> suite
+     to verify instruction correctness:</p>
+
+<pre># Clone the compliance tests
+git clone https://github.com/riscv-non-isa/riscv-arch-test.git
+
+# Build for RV32IMC
+export RISCV_TARGET=ibex
+export RISCV_DEVICE=rv32imc
+export TARGETDIR=$(pwd)/ibex-demo-system
+
+# Run the test suite
+make -C riscv-arch-test RISCV_TARGET=ibex verify
+
+# Key test groups:
+# - rv32i: Base integer (ALU, branches, loads/stores)
+# - rv32m: Multiply/divide
+# - rv32c: Compressed instructions
+# - rv32Zicsr: CSR access</pre>
+
+  <h3 id="test-freertos">Test 3: FreeRTOS Task Switching</h3>
+
+<pre># Build FreeRTOS demo (if available in ibex-demo-system)
+make -C sw/freertos
+
+# Run with timer interrupts
+./build/lowrisc_ibex_demo_system_0/sim-verilator/Vibex_demo_system \
+  --meminit=ram,sw/build/freertos/freertos_demo \
+  --timeout=1000000
+
+# Expected:
+# - Timer interrupts firing at configured interval
+# - Multiple tasks printing to UART in round-robin
+# - No deadlocks or stack overflows</pre>
+
+  <h3 id="waveforms">Waveform Analysis (GTKWave)</h3>
+
+<pre># Open trace file
+gtkwave sim.fst &amp;
+
+# Key signals to monitor:
+# - u_ibex_top.u_ibex_core.pc_if        — Program counter
+# - u_ibex_top.u_ibex_core.instr_valid   — Instruction valid
+# - u_ibex_top.u_ibex_core.illegal_insn  — Should never assert
+# - wb_cyc_o, wb_stb_o, wb_ack_i         — Bus activity
+# - uart_tx                              — UART output</pre>
+
+  <h2 id="icarus">Icarus Verilog Cross-Validation</h2>
+
+  <p>Use the sv2v-converted Verilog (<a href="02_sv_conversion.html">Stream 2</a>) with Icarus:</p>
+
+  <h3 id="icarus-build">Compile and Run</h3>
+
+<pre># Compile converted Verilog + testbench
+iverilog -o sim_ibex \
+  -g2005-sv \
+  -DSIM \
+  verilog_out/ibex_soc_merged.v \
+  sim/tb_ibex_demo_system.v
+
+# Run simulation
+vvp sim_ibex
+
+# Generate VCD waveform
+vvp sim_ibex +vcd
+gtkwave dump.vcd &amp;</pre>
+
+  <h3 id="testbench">Testbench Template</h3>
+
+<pre>`timescale 1ns / 1ps
+
+module tb_ibex_demo_system;
+
+  reg clk;
+  reg rst_n;
+  wire uart_tx;
+
+  // Clock: 50 MHz (20ns period) for simulation
+  // Note: ASIC target is 20 MHz, FPGA sim uses 50 MHz
+  initial clk = 0;
+  always #10 clk = ~clk;
+
+  // Reset
+  initial begin
+    rst_n = 0;
+    #100;
+    rst_n = 1;
+  end
+
+  // DUT instantiation
+  ibex_demo_system u_dut (
+    .clk_sys_i   (clk),
+    .rst_sys_ni  (rst_n),
+    .uart_tx_o   (uart_tx)
+    // ... other ports
+  );
+
+  // UART monitor — capture TX output
+  reg [7:0] uart_byte;
+  integer   uart_bit_cnt;
+  // ... (UART receiver logic to print characters)
+
+  // Timeout
+  initial begin
+    #10_000_000;  // 10ms
+    $display("TIMEOUT");
+    $finish;
+  end
+
+  // Optional: VCD dump
+  initial begin
+    if ($test$plusargs("vcd")) begin
+      $dumpfile("dump.vcd");
+      $dumpvars(0, tb_ibex_demo_system);
+    end
+  end
+
+endmodule</pre>
+
+  <h2 id="cross-check">Cross-Validation Checklist</h2>
+
+  <p>Compare results between Verilator (SystemVerilog) and Icarus (converted Verilog):</p>
+
+  <ul class="checklist">
+    <li>UART output identical between both simulators</li>
+    <li>Boot sequence: reset → ROM → SRAM entry point</li>
+    <li>Memory reads/writes produce correct data</li>
+    <li>Timer interrupt fires at expected interval</li>
+    <li>No X-propagation in data path signals</li>
+    <li>GPIO output matches test pattern</li>
+    <li>JTAG debug module responds to DMI requests</li>
+  </ul>
+
+  <h2 id="debug-tips">Debugging Tips</h2>
+
+  <table>
+    <tr><th>Symptom</th><th>Likely Cause</th><th>Fix</th></tr>
+    <tr><td>CPU stuck at reset vector</td><td>Boot ROM not loaded</td><td>Check <code>--meminit</code> path</td></tr>
+    <tr><td>Illegal instruction trap</td><td>sv2v conversion issue</td><td>Compare SV vs V module outputs</td></tr>
+    <tr><td>No UART output</td><td>Baud rate mismatch</td><td>Check clock frequency assumption</td></tr>
+    <tr><td>X in data path</td><td>Uninitialized register</td><td>Add reset to affected register</td></tr>
+    <tr><td>Bus timeout</td><td>Address decode miss</td><td>Check memory map ranges</td></tr>
+  </table>
+
+  <div class="nav-buttons">
+    <a href="03_memory_subsystem.html" class="nav-btn">&larr; Memory Subsystem</a>
+    <a href="05_fpga_validation.html" class="nav-btn">Next: FPGA Validation &rarr;</a>
+  </div>
+</main>
+
+<aside class="toc">
+  <div class="toc-title">On This Page</div>
+  <ul>
+    <li><a href="#strategy">Simulation Strategy</a></li>
+    <li><a href="#verilator">Verilator Simulation</a>
+      <ul>
+        <li><a href="#test-hello">Hello World Boot</a></li>
+        <li><a href="#test-isa">ISA Compliance</a></li>
+        <li><a href="#test-freertos">FreeRTOS</a></li>
+        <li><a href="#waveforms">Waveforms</a></li>
+      </ul>
+    </li>
+    <li><a href="#icarus">Icarus Cross-Validation</a></li>
+    <li><a href="#cross-check">Cross-Validation Checklist</a></li>
+    <li><a href="#debug-tips">Debugging Tips</a></li>
+  </ul>
+</aside>
+
+<footer class="footer">
+  Minimal Ibex SoC Documentation &mdash; Educational Reference &mdash; Not for Production Use
+</footer>
+
+</body>
+</html>
