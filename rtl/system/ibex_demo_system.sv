@@ -44,11 +44,11 @@ module ibex_demo_system #(
   localparam logic [31:0] DEBUG_MASK    = ~(DEBUG_SIZE-1);
 
   localparam logic [31:0] PWM_SIZE      = 4 * 1024;  // 4 KiB
-  localparam logic [31:0] PWM_START     = 32'h80003000;
+  localparam logic [31:0] PWM_START     = 32'h40003000;
   localparam logic [31:0] PWM_MASK      = ~(PWM_SIZE-1);
   localparam int PwmCtrSize = 8;
 
-  localparam logic [31:0] WRAPPER_START = 32'h80000000;
+  localparam logic [31:0] WRAPPER_START = 32'h40000000;
   localparam logic [31:0] WRAPPER_MASK  = 32'hFFFF0000; // 64 KiB
 
   localparam bit DBG = 1;
@@ -247,22 +247,26 @@ end
       rst_core_n_delayed <= rst_core_n;
     end
   end
-
+int count;
   // --------------------------------------
   // Debug prints (to help diagnose)
   // --------------------------------------
-  /*always @(posedge clk_sys_i) begin
-    if(core_instr_req) begin
+ always @(posedge clk_sys_i) begin
+  count = count+1;
+    if(count<=1000) begin
         $display(
-        "[FETCH] req=%b addr=%h rvalid=%b rdata=%h",
+        "[FETCH] core_instr_req=%b core_instr_addr=%h core_instr_rvalid=%b core_instr_rdata=%h",
         core_instr_req,
         core_instr_addr,
         core_instr_rvalid,
         core_instr_rdata
         );
     end
-end
-*/
+end 
+
+
+
+
   // --------------------------------------
   // Ibex core
   // --------------------------------------
